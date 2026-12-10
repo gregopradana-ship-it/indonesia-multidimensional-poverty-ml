@@ -32,15 +32,15 @@ An end-to-end machine learning analysis in R that predicts and maps multidimensi
 
 | Interactive D3 Dashboard (7 Views) | Rendered R Markdown Report (HTML) |
 |---|---|
-| ![Interactive Dashboard Preview](laporan/gambar/12_dashboard_preview.png) | ![R Markdown HTML Preview](laporan/gambar/13_rmd_preview.png) |
+| ![Interactive Dashboard Preview](assets/dashboard_preview.png) | ![R Markdown HTML Preview](assets/rmd_preview.png) |
 
 | Actual Poverty Map (`P0`, 514 Regions) | SVR RBF Residual Map (Actual − Predicted) |
 |---|---|
-| ![Actual Poverty Map](laporan/gambar/10_peta_p0_aktual_514.png) | ![Residual Map](laporan/gambar/11_peta_residual_svr_514.png) |
+| ![Actual Poverty Map](assets/peta_p0_aktual_514.png) | ![Residual Map](assets/peta_residual_svr_514.png) |
 
 | Test RMSE Comparison (`n = 103`) | Permutation Feature Importance (50 Permutations) |
 |---|---|
-| ![Test RMSE Comparison](laporan/gambar/07_perbandingan_model_rmse.png) | ![Feature Importance](laporan/gambar/09_feature_importance.png) |
+| ![Test RMSE Comparison](assets/perbandingan_model_rmse.png) | ![Feature Importance](assets/feature_importance.png) |
 
 ## How to read the dashboard
 
@@ -133,8 +133,8 @@ See [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20D
 |---|---|
 | [`index.html`](index.html) | GitHub Pages entry point (redirects to the standalone dashboard) |
 | [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html) | Offline 7-view interactive dashboard (D3.js + TopoJSON + embedded data) |
-| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf), [`.tex`](laporan/Laporan_UAS_Data_Mining_2026.tex) | 47-page research report and LaTeX source |
-| [`laporan/gambar/`](laporan/gambar/) | All report figures, dashboard/Rmd previews, and figure generator script |
+| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Full 47-page research report (PDF) |
+| [`assets/`](assets/) | Visual previews of the dashboard, R Markdown report, maps, and key figures |
 | [`Syntax dan Data/analisis_kemiskinan_SVR_NN.R`](Syntax%20dan%20Data/analisis_kemiskinan_SVR_NN.R) | Self-locating end-to-end R script (Console + 12 Plots, zero CSV output) |
 | [`Syntax dan Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd), [`.html`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html) | Interactive R Markdown report and pre-rendered HTML |
 | [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf) | 6-page usage guide, sanity check table, and troubleshooting reference |

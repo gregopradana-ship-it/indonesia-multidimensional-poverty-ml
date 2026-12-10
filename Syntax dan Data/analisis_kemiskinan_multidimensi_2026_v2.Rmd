@@ -2461,8 +2461,8 @@ sessionInfo()
 ```{r lampiran-kontribusi, echo=FALSE}
 kontrib_df <- data.frame(
   Komponen = c(
-    "Dashboard Interaktif (Offline)",
-    "Skrip R & Panduan Portabel",
+    "Dashboard Interaktif (Live & Offline)",
+    "Repositori GitHub (Kode, Data & Laporan PDF)",
     "Zhafran Fakhry Sani (140610240066)",
     "Aulia Khoirunnisa (140610240067)",
     "Anggun Vriska Damayanti (140610240071)",
@@ -2472,8 +2472,8 @@ kontrib_df <- data.frame(
     "Siti Khalilah (140610240062)"
   ),
   Keterangan = c(
-    "dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html",
-    "Syntax dan Data/analisis_kemiskinan_SVR_NN.R & Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf",
+    "https://gregopradana-ship-it.github.io/indonesia-multidimensional-poverty-ml/ (lokal: dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html)",
+    "https://github.com/gregopradana-ship-it/indonesia-multidimensional-poverty-ml (skrip: analisis_kemiskinan_SVR_NN.R & Panduan PDF)",
     "Perumusan masalah, penyusunan latar belakang konteks global World Bank, dan penyelarasan target SDGs",
     "Tinjauan pustaka kemiskinan multidimensi, studi terdahulu ML, serta validasi daftar pustaka dan DOI",
     "Audit kualitas data 514 wilayah, deteksi pencilan IQR, analisis korelasi, dan diagnosis VIF",

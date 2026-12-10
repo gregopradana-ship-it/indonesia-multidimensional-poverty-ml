@@ -32,15 +32,15 @@ Analisis *machine learning* menyeluruh (*end-to-end*) di R untuk memprediksi dan
 
 | Dashboard Interaktif D3 (7 Tampilan) | Laporan R Markdown Terender (HTML) |
 |---|---|
-| ![Pratinjau Dashboard Interaktif](laporan/gambar/12_dashboard_preview.png) | ![Pratinjau R Markdown HTML](laporan/gambar/13_rmd_preview.png) |
+| ![Pratinjau Dashboard Interaktif](assets/dashboard_preview.png) | ![Pratinjau R Markdown HTML](assets/rmd_preview.png) |
 
 | Peta Kemiskinan Aktual (`P0`, 514 Wilayah) | Peta Residual SVR RBF (Aktual − Prediksi) |
 |---|---|
-| ![Peta P0 Aktual](laporan/gambar/10_peta_p0_aktual_514.png) | ![Peta Residual SVR](laporan/gambar/11_peta_residual_svr_514.png) |
+| ![Peta P0 Aktual](assets/peta_p0_aktual_514.png) | ![Peta Residual SVR](assets/peta_residual_svr_514.png) |
 
 | Perbandingan Test RMSE (`n = 103`) | Permutation Feature Importance (50 Permutasi) |
 |---|---|
-| ![Perbandingan Test RMSE](laporan/gambar/07_perbandingan_model_rmse.png) | ![Feature Importance](laporan/gambar/09_feature_importance.png) |
+| ![Perbandingan Test RMSE](assets/perbandingan_model_rmse.png) | ![Feature Importance](assets/feature_importance.png) |
 
 ## Cara membaca dashboard
 
@@ -115,8 +115,8 @@ Lihat [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%2
 |---|---|
 | [`index.html`](index.html) | Halaman masuk GitHub Pages (mengarahkan ke dashboard mandiri) |
 | [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html) | Dashboard interaktif 7 tampilan 100% *offline* (D3.js + TopoJSON) |
-| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf), [`.tex`](laporan/Laporan_UAS_Data_Mining_2026.tex) | Laporan penelitian 47 halaman dan sumber LaTeX |
-| [`laporan/gambar/`](laporan/gambar/) | Seluruh gambar laporan, pratinjau dashboard/Rmd, dan skrip pembuat gambar |
+| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Laporan penelitian lengkap 47 halaman (PDF) |
+| [`assets/`](assets/) | Pratinjau visual dashboard, R Markdown, peta, dan grafik utama |
 | [`Syntax dan Data/analisis_kemiskinan_SVR_NN.R`](Syntax%20dan%20Data/analisis_kemiskinan_SVR_NN.R) | Skrip R *end-to-end* portabel (Console + 12 Plots, tanpa tulis CSV) |
 | [`Syntax dan Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd), [`.html`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html) | Laporan R Markdown interaktif beserta HTML siap buka |
 | [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf) | Panduan lengkap 6 halaman, tabel verifikasi, dan *troubleshooting* |
