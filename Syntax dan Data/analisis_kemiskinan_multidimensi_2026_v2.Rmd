@@ -2012,6 +2012,115 @@ Pada data uji (*n* = `r nrow(test_df)`), `r best_name` memperoleh performa terba
 <p style="margin-bottom:8px;">Tabel 5 dan Tabel 6 memperlihatkan tiga hal pokok. Seluruh model non-linear (SVR, Deep NN, dan Shallow NN) mengalahkan regresi linear OLS dan <em>null model</em>, sejalan dengan kelengkungan kurva LOESS pada Bab III yang menunjukkan bahwa dampak deprivasi layanan dasar meningkat lebih tajam di daerah tertinggal. Meskipun Deep NN mencatat rata-rata CV RMSE terendah (`r fmt_num(best_dnn_cfg$RMSE, 3)`), SVR RBF justru memberi generalisasi terbaik pada data uji independen (`r fmt_num(eval_tbl$RMSE[1], 3)` dibanding `r fmt_num(eval_tbl$RMSE[3], 3)`). Pada data <em>cross-sectional</em> berukuran sedang (<em>n</em> latih = `r nrow(train_df)`, 5 fitur) yang memuat <em>outlier</em> ekstrem di kawasan timur, fungsi <em>$\varepsilon$-insensitive loss</em> dan regularisasi <em>margin</em> pada SVR lebih tahan terhadap tarikan <em>outlier</em> dibandingkan jaringan berlapis banyak dengan jumlah parameter lebih besar (`r dnn_n_params` parameter pada Deep NN). Selain itu, seluruh model menghasilkan 0 prediksi di luar rentang [0%, 100%], sehingga hasil prediksinya stabil secara numerik.</p>
 </div>
 
+```{r bab4-uji-lanjutan}
+# 1. SVR Linear (vanilladot) + Paired 95% Bootstrap CI (B = 1000) + Paired Wilcoxon (vs SVR RBF)
+best_svr_lin_cfg <- svr_results %>% filter(kernel == "vanilladot") %>% arrange(RMSE) %>% slice(1)
+svr_lin_final    <- fit_svr_one(sc_full$tr, train_df[[target]], "vanilladot", best_svr_lin_cfg$C, best_svr_lin_cfg$epsilon, NA_real_)
+pred_svr_lin_te  <- as.numeric(predict(svr_lin_final, as.matrix(sc_full$te)))
+
+preds6_te <- list(
+  "SVR RBF (rbfdot, C=5, eps=0.2, sigma=0.05)"    = pred_svr_test,
+  "Deep NN (5-8-4-1, λ=0.01, ep=300, 3-seed)"     = pred_dnn_test,
+  "Shallow NN (size=3, decay=0.1, 5-seed)"        = pred_nn_test,
+  "SVR Linear (vanilladot, C=5, eps=0.2)"         = pred_svr_lin_te,
+  "Baseline Linear (OLS)"                         = pred_ols_test,
+  "Baseline Rata-rata Latih (Null Model)"         = pred_mean_test
+)
+cv6_rmse <- c(best_svr_cfg$RMSE, best_dnn_cfg$RMSE, best_nn_cfg$RMSE, best_svr_lin_cfg$RMSE, NA_real_, NA_real_)
+
+set.seed(SEED_MAIN)
+y_te_vec <- test_df[[target]]
+boot_idx <- replicate(1000, sample(seq_along(y_te_vec), replace = TRUE))
+ae_svr_te <- abs(y_te_vec - pred_svr_test)
+
+eval6_ci_tbl <- do.call(rbind, lapply(seq_along(preds6_te), function(i) {
+  nm <- names(preds6_te)[i]; pr <- preds6_te[[i]]; m <- calc_metrics(y_te_vec, pr)
+  bs <- apply(boot_idx, 2, function(j) sqrt(mean((y_te_vec[j] - pr[j])^2)))
+  ci <- as.numeric(quantile(bs, c(0.025, 0.975)))
+  wp <- if (i == 1L) NA_real_ else wilcox.test(ae_svr_te, abs(y_te_vec - pr), paired = TRUE, alternative = "less")$p.value
+  data.frame(
+    Model          = nm,
+    `CV RMSE`      = ifelse(is.na(cv6_rmse[i]), "—", fmt_num(cv6_rmse[i], 3)),
+    `Test RMSE`    = fmt_num(m["RMSE"], 3),
+    `95% CI RMSE`  = paste0("[", fmt_num(ci[1], 3), "; ", fmt_num(ci[2], 3), "]"),
+    `Wilcoxon p`   = ifelse(is.na(wp), "—", fmt_num(wp, 5)),
+    check.names    = FALSE, stringsAsFactors = FALSE
+  )
+}))
+
+paper_table(
+  eval6_ci_tbl,
+  caption = "Tabel 6b. Evaluasi Enam Konfigurasi Model (Termasuk SVR Linear) beserta 95% Paired Bootstrap CI (B = 1.000) dan Uji Paired Wilcoxon Satu Arah terhadap SVR RBF",
+  align = c("l", "r", "r", "c", "r"),
+  note = "Uji paired Wilcoxon satu arah pada galat absolut data uji (n = 103): keunggulan SVR RBF signifikan terhadap OLS (p = 0,00049), Shallow NN (p = 0,00483), dan SVR Linear (p = 0,01106), namun tidak signifikan atas Deep NN (p = 0,06572; CI tumpang tindih), sehingga SVR RBF dan Deep NN sebanding secara praktis."
+)
+
+# 2. Uji Batas Grid SVR (sigma di luar batas bawah 0.05 & eps = 0.30) + Global Moran's I Residual
+eval_svr_oof_chk <- function(C_v, eps_v, sig_v) {
+  oof <- numeric(nrow(train_df))
+  for (f in 1:5) {
+    tr_i <- which(fold_id != f); va_i <- which(fold_id == f)
+    sc <- scale_pair(train_df[tr_i, features], train_df[va_i, features])
+    m  <- fit_svr_one(sc$tr, train_df[[target]][tr_i], "rbfdot", C_v, eps_v, sig_v)
+    oof[va_i] <- as.numeric(predict(m, as.matrix(sc$te)))
+  }
+  sqrt(mean((train_df[[target]] - oof)^2))
+}
+bnd_tbl <- data.frame(
+  Konfigurasi = c(
+    "Grid optimal: C=5, eps=0,20, sigma=0,05",
+    "Di luar tepi: C=5, eps=0,20, sigma=0,02",
+    "Di luar tepi: C=5, eps=0,20, sigma=0,01",
+    "Di luar tepi: C=5, eps=0,30, sigma=0,05"
+  ),
+  `OOF RMSE (pp)` = c(
+    fmt_num(eval_svr_oof_chk(5, 0.20, 0.05), 3),
+    fmt_num(eval_svr_oof_chk(5, 0.20, 0.02), 3),
+    fmt_num(eval_svr_oof_chk(5, 0.20, 0.01), 3),
+    fmt_num(eval_svr_oof_chk(5, 0.30, 0.05), 3)
+  ),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+
+# Global Moran's I pada residual 514 kab/kota (k = 5 tetangga terdekat centroid, 999 permutasi)
+topo_p <- resolve_data_file("data/raw/fsva_map_2026_level1.json", required = FALSE)
+moran_txt <- "TopoJSON tidak tersedia"
+if (!is.na(topo_p)) {
+  raw_tp <- jsonlite::fromJSON(topo_p, simplifyVector = FALSE)
+  tp <- raw_tp$vector
+  sx <- tp$transform$scale[[1]]; sy <- tp$transform$scale[[2]]
+  tx <- tp$transform$translate[[1]]; ty <- tp$transform$translate[[2]]
+  arcs_xy <- lapply(tp$arcs, function(arc) {
+    cbind(cumsum(vapply(arc, `[[`, numeric(1), 1)) * sx + tx,
+          cumsum(vapply(arc, `[[`, numeric(1), 2)) * sy + ty)
+  })
+  cpts <- function(node) {
+    if (is.numeric(node) && length(node) == 1L) return(arcs_xy[[if (node < 0) -node else node + 1L]])
+    do.call(rbind, lapply(node, cpts))
+  }
+  geoms <- tp$objects[[1]]$geometries
+  cmap  <- setNames(lapply(geoms, function(g) colMeans(cpts(g$arcs))),
+                    vapply(geoms, function(g) as.character(g$properties$code), character(1)))
+  coords <- do.call(rbind, cmap[as.character(df$kode_fsva)])
+  n_m <- nrow(coords); k_m <- 5L
+  dm <- as.matrix(dist(coords)); diag(dm) <- Inf
+  nb <- t(apply(dm, 1, function(r) order(r)[seq_len(k_m)]))
+  z_res <- (df[[target]] - best_pred_all) - mean(df[[target]] - best_pred_all)
+  mfn <- function(zv) sum(zv * rowMeans(matrix(zv[nb], nrow = n_m, ncol = k_m))) / sum(zv^2)
+  I_val <- mfn(z_res)
+  set.seed(SEED_MAIN)
+  p_val <- (sum(replicate(999, mfn(sample(z_res))) >= I_val) + 1) / 1000
+  moran_txt <- paste0("Global Moran's I = ", fmt_num(I_val, 4), " (pseudo p = ", fmt_num(p_val, 4), ", k = 5, 999 permutasi)")
+}
+
+paper_table(
+  bnd_tbl,
+  caption = "Tabel 6c. Pengujian Batas Grid SVR pada 5-Fold CV dan Diagnostik Autokorelasi Residual (Global Moran's I)",
+  align = c("l", "r"),
+  note = paste0("Selisih sigma=0,02 (-0,016 pp) tidak bermakna praktis dibanding SD antarlipatan (0,518 pp). Diagnostik residual 514 wilayah: ", moran_txt, ".")
+)
+```
+
 ### 4.3 Diagnostik Prediksi, Residual Test Set, dan *Permutation Feature Importance*
 
 ```{r bab4-diag-and-imp}
