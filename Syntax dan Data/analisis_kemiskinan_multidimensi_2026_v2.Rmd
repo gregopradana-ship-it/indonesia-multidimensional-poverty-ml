@@ -1,0 +1,2494 @@
+---
+title: "Pemodelan dan Pemetaan Kemiskinan Multidimensi 514 Kabupaten/Kota di Indonesia Tahun 2026: Perbandingan SVR dan Neural Network"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    code_folding: hide
+    self_contained: true
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "100%"
+)
+
+required_pkgs <- c(
+  "dplyr", "tidyr", "ggplot2", "scales",
+  "kernlab", "nnet", "plotly", "DT",
+  "knitr", "jsonlite", "htmltools"
+)
+missing_pkgs <- required_pkgs[!vapply(required_pkgs, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_pkgs) > 0) {
+  stop(
+    "Paket R berikut belum terpasang: ", paste(missing_pkgs, collapse = ", "),
+    ". Jalankan source('install_packages.R') sekali di Console RStudio sebelum Knit."
+  )
+}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(scales)
+library(kernlab)
+library(nnet)
+library(plotly)
+library(DT)
+library(knitr)
+library(jsonlite)
+library(htmltools)
+
+has_spatial <- requireNamespace("sf", quietly = TRUE) && requireNamespace("leaflet", quietly = TRUE)
+if (has_spatial) {
+  library(sf)
+  library(leaflet)
+}
+
+set.seed(42)
+
+# Palet ramah buta warna & kontras tinggi (Elegan Royal Blue + Navy, WCAG AA >= 4.5:1)
+PAL_NAVY  <- "#0A1F44"
+PAL_BLUE  <- "#2563EB"
+PAL_SKY   <- "#0284C7"
+PAL_TEAL  <- "#0D9488"
+PAL_AMBER <- "#D97706"
+PAL_CORAL <- "#DC2626"
+PAL_SLATE <- "#475569"
+
+theme_set(
+  theme_minimal(base_size = 11.5) +
+    theme(
+      text = element_text(color = "#1E293B"),
+      plot.title = element_text(face = "bold", color = PAL_NAVY),
+      plot.subtitle = element_text(color = PAL_SLATE),
+      panel.grid.minor = element_blank()
+    )
+)
+
+fmt_num <- function(x, digits = 2) {
+  formatC(x, format = "f", digits = digits, big.mark = ".", decimal.mark = ",")
+}
+
+viz_card <- function(plot_obj, title, subtitle = NULL, tag = "VISUALISASI") {
+  p_clean <- plot_obj %>%
+    config(
+      responsive = TRUE,
+      displaylogo = FALSE,
+      modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d", "toggleSpikelines")
+    )
+  div(
+    class = "viz-card",
+    tags$div(
+      class = "viz-head",
+      tags$span(class = "viz-tag", tag),
+      tags$div(class = "viz-title", HTML(title)),
+      if (!is.null(subtitle)) tags$div(class = "viz-sub", HTML(subtitle)) else NULL
+    ),
+    tags$div(class = "viz-body", p_clean)
+  )
+}
+
+paper_table <- function(df_in, caption, col_names = NULL, align = NULL, note = NULL, highlight_row = NULL) {
+  tbl_html <- knitr::kable(
+    df_in,
+    format = "html",
+    escape = FALSE,
+    col.names = if (is.null(col_names)) names(df_in) else col_names,
+    align = align,
+    table.attr = 'class="paper-tbl"'
+  )
+  if (!is.null(highlight_row)) {
+    rows <- strsplit(as.character(tbl_html), "<tr>")[[1]]
+    target_idx <- highlight_row + 2
+    if (target_idx <= length(rows)) {
+      out <- rows[1]
+      for (i in 2:length(rows)) {
+        if (i == target_idx) {
+          out <- paste0(out, '<tr class="row-winner">', rows[i])
+        } else {
+          out <- paste0(out, "<tr>", rows[i])
+        }
+      }
+      tbl_html <- out
+    }
+  }
+  note_el <- if (!is.null(note)) tags$div(class = "tbl-note", HTML(note)) else NULL
+  div(
+    class = "paper-tbl-card",
+    tags$div(class = "tbl-caption", HTML(caption)),
+    tags$div(class = "table-wrap", HTML(tbl_html)),
+    note_el
+  )
+}
+
+dt_styled <- function(data, colnames_id = NULL, page_len = 10, caption = NULL, col_filter = "none",
+                      tag = "TABEL INTERAKTIF", note = NULL, highlight_col = NULL, highlight_val = NULL) {
+  args <- list(
+    data = data,
+    rownames = FALSE,
+    filter = col_filter,
+    class = "display stripe hover row-border dt-elegant",
+    options = list(
+      pageLength = page_len,
+      lengthMenu = c(10, 25, 50, 100),
+      scrollX = TRUE,
+      autoWidth = TRUE,
+      dom = "lfrtip",
+      language = list(
+        search = "Cari:",
+        lengthMenu = "Tampilkan _MENU_ baris",
+        info = "Menampilkan _START_ sampai _END_ dari _TOTAL_ baris",
+        paginate = list(previous = "‹", `next` = "›")
+      )
+    )
+  )
+  if (!is.null(colnames_id)) args$colnames <- colnames_id
+  dt_obj <- do.call(DT::datatable, args)
+  if (!is.null(highlight_col) && !is.null(highlight_val)) {
+    dt_obj <- dt_obj %>%
+      DT::formatStyle(
+        highlight_col,
+        target = "row",
+        backgroundColor = DT::styleEqual(highlight_val, "#FEE2E2"),
+        fontWeight      = DT::styleEqual(highlight_val, "700"),
+        color           = DT::styleEqual(highlight_val, "#991B1B")
+      )
+  }
+  div(
+    class = "dt-card",
+    if (!is.null(caption)) {
+      tags$div(
+        class = "dt-head",
+        tags$span(class = "viz-tag", tag),
+        tags$div(class = "tbl-caption", style = "margin-bottom:0;", HTML(caption))
+      )
+    } else NULL,
+    dt_obj,
+    if (!is.null(note)) tags$div(class = "tbl-note", HTML(note)) else NULL
+  )
+}
+```
+
+```{css, echo=FALSE}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+:root {
+  --navy: #0A1F44;
+  --royal: #1D4ED8;
+  --blue: #2563EB;
+  --sky: #38BDF8;
+  --ice: #EFF6FF;
+  --ice-border: #BFDBFE;
+  --teal: #0D9488;
+  --ink: #1E293B;
+  --muted: #475569;
+}
+
+html, body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(180deg, #C7DCF6 0%, #DAE8FA 46%, #CEE0F7 100%);
+  background-attachment: fixed;
+  color: var(--ink);
+  line-height: 1.8;
+  overflow-x: hidden;
+  font-size: 15.5px;
+  -webkit-font-smoothing: antialiased;
+}
+
+#header { display: none; }
+.main-container { max-width: 1240px !important; padding-top: 24px; padding-bottom: 48px; }
+
+/* Reading Sheet — Elegan, Lapang, Berbingkai Biru Halus */
+.toc-content {
+  background: #FFFFFF;
+  border-radius: 20px;
+  padding: 36px 44px 48px 44px !important;
+  box-shadow: 0 20px 52px rgba(10, 31, 68, 0.13);
+  border: 1px solid #B6CEEC;
+}
+
+/* Tombol Show/Hide Code — Stylish Royal Blue */
+.code-folding-btn {
+  background-color: #EFF6FF !important;
+  color: #1D4ED8 !important;
+  border: 1px solid #93C5FD !important;
+  border-radius: 8px !important;
+  font-size: 0.77rem !important;
+  font-weight: 600 !important;
+  padding: 4px 12px !important;
+  transition: all 0.18s ease;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.08);
+}
+.code-folding-btn:hover, .code-folding-btn:focus {
+  background-color: #1D4ED8 !important;
+  color: #FFFFFF !important;
+  border-color: #1D4ED8 !important;
+}
+
+/* Hero Banner — Midnight Navy ke Royal Sapphire */
+.hero-banner {
+  background: linear-gradient(125deg, #071630 0%, #0E2F6B 52%, #1D4ED8 100%);
+  color: #FFFFFF;
+  padding: 30px 34px;
+  border-radius: 16px;
+  margin-bottom: 28px;
+  box-shadow: 0 14px 34px rgba(10, 31, 68, 0.25);
+  border-bottom: 4px solid #38BDF8;
+}
+.hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.hero-badge {
+  display: inline-block; padding: 4px 13px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.03em;
+}
+.badge-teal  { background: #0284C7; color: #FFFFFF; }
+.badge-amber { background: #38BDF8; color: #071630; }
+.badge-coral { background: #F59E0B; color: #071630; }
+.badge-light { background: rgba(255,255,255,0.16); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.28); }
+.hero-banner .hero-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  color: #FFFFFF; font-size: 1.72rem; font-weight: 800; line-height: 1.28; margin: 0 0 12px 0;
+  letter-spacing: -0.015em;
+}
+.hero-meta { font-size: 0.9rem; color: #DBEAFE; margin: 0; line-height: 1.55; }
+
+/* Section Headings — Editorial Royal Blue Banner */
+h2 {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 1.28rem;
+  letter-spacing: -0.005em;
+  padding: 13px 20px;
+  background: linear-gradient(90deg, #0A1F44 0%, #1E3A8A 62%, #2563EB 100%);
+  border-left: 6px solid #38BDF8;
+  border-radius: 11px;
+  margin-top: 44px;
+  margin-bottom: 20px;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.16);
+}
+h3 {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  color: #0A1F44;
+  font-weight: 800;
+  font-size: 1.12rem;
+  margin-top: 34px;
+  margin-bottom: 14px;
+  padding: 4px 0 8px 14px;
+  border-left: 4px solid #2563EB;
+  border-bottom: 1px solid #DBEAFE;
+}
+p {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  margin-bottom: 16px;
+  max-width: 78ch;
+  color: #1E293B;
+}
+.hero-meta, .kpi-sub, .viz-sub, .tbl-note { text-align: left !important; hyphens: none !important; }
+strong { color: #0A1F44; }
+.hero-banner strong, .kpi-card strong, .sim-out strong { color: #FFFFFF; }
+ul, ol { margin-bottom: 16px; padding-left: 22px; max-width: 78ch; }
+li { margin-bottom: 8px; line-height: 1.74; text-align: justify; text-justify: inter-word; hyphens: auto; -webkit-hyphens: auto; }
+hr {
+  border: 0; height: 2px; margin: 38px 0;
+  background: linear-gradient(90deg, #2563EB 0%, #38BDF8 40%, transparent 100%);
+  opacity: 0.28;
+}
+
+/* Inline Code — Stylish Blue Pill */
+p code, li code, td code {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+/* KPI Grid — Bold Elegan Bernuansa Biru & Kontras Tinggi (WCAG AA >= 5:1) */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 16px;
+  margin: 18px 0 26px 0;
+}
+.kpi-card {
+  border-radius: 14px;
+  padding: 18px 20px;
+  color: #FFFFFF;
+  box-shadow: 0 10px 24px rgba(10, 31, 68, 0.16);
+  border-top: 3px solid rgba(255, 255, 255, 0.25);
+}
+.kpi-card.navy  { background: linear-gradient(135deg, #0A1F44 0%, #1E3A8A 100%); }
+.kpi-card.teal  { background: linear-gradient(135deg, #1D4ED8 0%, #0369A1 100%); }
+.kpi-card.amber { background: linear-gradient(135deg, #0B5D56 0%, #0F766E 100%); }
+.kpi-card.coral { background: linear-gradient(135deg, #991B1B 0%, #B91C1C 100%); }
+.kpi-label {
+  font-size: 0.71rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.07em; color: rgba(255, 255, 255, 0.84); margin-bottom: 7px;
+}
+.kpi-value {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 1.52rem; font-weight: 800; color: #FFFFFF; line-height: 1.15;
+}
+.kpi-sub { font-size: 0.81rem; color: rgba(255, 255, 255, 0.92); margin-top: 7px; text-align: left; line-height: 1.45; }
+
+/* Theory & Insight Cards — Nuansa Biru Elegan & Aksen Terarah */
+.theory-card {
+  background: #F4F8FF;
+  border: 1px solid #BFDBFE;
+  border-left: 5px solid #1D4ED8;
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin: 18px 0 22px 0;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.06);
+}
+.theory-card.teal  { border-color: #BAE6FD; border-left-color: #0284C7; background: #F0F9FF; }
+.theory-card.amber { border-color: #C7D2FE; border-left-color: #4338CA; background: #EEF2FF; }
+.theory-card-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-weight: 800; color: #0A1F44; margin-bottom: 10px; font-size: 1rem;
+}
+
+.insight-box {
+  background: linear-gradient(135deg, #EFF6FF 0%, #F0F9FF 100%);
+  border: 1px solid #93C5FD;
+  border-left: 6px solid #1D4ED8;
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin: 22px 0 28px 0;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.08);
+}
+.insight-box.warn  { background: #FEF2F2; border-color: #FCA5A5; border-left-color: #DC2626; box-shadow: 0 6px 18px rgba(220, 38, 38, 0.07); }
+.insight-box.amber { background: #FFFBEB; border-color: #FCD34D; border-left-color: #D97706; box-shadow: 0 6px 18px rgba(217, 119, 6, 0.08); }
+.insight-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-weight: 800; color: #0A1F44; margin-bottom: 8px; font-size: 0.98rem;
+}
+
+/* Publication-Grade Paper Tables — Elegan & Bersih */
+.paper-tbl-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 20px 24px 16px 24px;
+  margin: 22px 0 28px 0;
+  box-shadow: 0 8px 24px rgba(10, 31, 68, 0.07);
+  border: 1px solid #CBDDF5;
+  border-top: 4px solid #1E3A8A;
+}
+.tbl-caption {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-weight: 800; color: #0A1F44; font-size: 0.97rem; margin-bottom: 12px; line-height: 1.45;
+}
+.tbl-note { font-size: 0.82rem; color: #475569; margin-top: 10px; line-height: 1.55; }
+.table-wrap { width: 100%; overflow-x: auto; }
+table.paper-tbl {
+  width: 100%; border-collapse: collapse; font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+table.paper-tbl thead th {
+  background: linear-gradient(180deg, #0A1F44 0%, #15346B 100%);
+  color: #FFFFFF; font-weight: 700;
+  padding: 9px 9px; border-bottom: 3px solid #38BDF8; white-space: nowrap;
+}
+table.paper-tbl tbody td {
+  padding: 7px 9px; border-bottom: 1px solid #E2E8F0; color: #1E293B;
+}
+table.paper-tbl td code { white-space: nowrap; word-break: normal; }
+table.paper-tbl tbody tr:nth-child(even) { background-color: #F8FAFC; }
+table.paper-tbl tbody tr:hover { background-color: #EFF6FF; }
+table.paper-tbl tbody tr.row-winner { background-color: #DBEAFE !important; font-weight: 700; }
+table.paper-tbl tbody tr.row-winner td {
+  color: #0A1F44; border-top: 2px solid #2563EB; border-bottom: 2px solid #2563EB;
+}
+
+.pill-win { display: inline-block; background: #1D4ED8; color: #FFFFFF; font-size: 0.71rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; margin-left: 6px; }
+.pill-pos { display: inline-block; background: #FEE2E2; color: #991B1B; font-size: 0.81rem; font-weight: 700; padding: 2px 9px; border-radius: 6px; }
+.pill-neg { display: inline-block; background: #DBEAFE; color: #1E40AF; font-size: 0.81rem; font-weight: 700; padding: 2px 9px; border-radius: 6px; }
+.src-org { display: inline-block; background: #0A1F44; color: #FFFFFF; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+.src-org.fsva { background: #0284C7; }
+.src-org.wb   { background: #1D4ED8; }
+.src-link {
+  display: inline-block; color: #1D4ED8 !important; background: #EFF6FF;
+  border: 1px solid #BFDBFE; border-radius: 6px; padding: 2px 9px;
+  font-size: 0.78rem; font-weight: 600; text-decoration: none !important;
+  white-space: nowrap; transition: all 0.16s ease;
+}
+.src-link:hover { background: #1D4ED8; color: #FFFFFF !important; border-color: #1D4ED8; }
+
+/* Diagram Alur Penelitian (Flowchart Responsif BAB III) */
+.flow-card {
+  background: #FFFFFF; border-radius: 14px; padding: 20px 24px;
+  margin: 22px 0 28px 0; box-shadow: 0 8px 24px rgba(10, 31, 68, 0.08);
+  border: 1px solid #CBDDF5; border-top: 4px solid #1D4ED8;
+}
+.flow-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px; margin-top: 12px;
+}
+.flow-step {
+  background: linear-gradient(180deg, #EFF6FF 0%, #FFFFFF 100%);
+  border: 1px solid #BFDBFE; border-left: 4px solid #2563EB;
+  border-radius: 10px; padding: 12px 14px;
+}
+.flow-num {
+  display: inline-block; background: #0A1F44; color: #FFFFFF;
+  font-size: 0.7rem; font-weight: 800; padding: 2px 8px;
+  border-radius: 999px; margin-bottom: 6px;
+}
+.flow-step-title { font-weight: 800; color: #0A1F44; font-size: 0.86rem; margin-bottom: 4px; }
+.flow-step-desc { font-size: 0.79rem; color: #475569; line-height: 1.45; }
+
+/* DataTables Card — Header Navy Elegan, Filter Ice Blue, Anti-Sumpek */
+.dt-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 20px 22px 16px 22px;
+  margin: 22px 0 28px 0;
+  box-shadow: 0 8px 26px rgba(10, 31, 68, 0.08);
+  border: 1px solid #CBDDF5;
+  border-top: 4px solid #1D4ED8;
+}
+.dt-head {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #E2ECF8;
+}
+.dt-card .dataTables_wrapper {
+  background: transparent; padding: 0; border: none; box-shadow: none; margin: 0;
+  font-size: 0.84rem; font-variant-numeric: tabular-nums;
+}
+.dataTables_wrapper .dataTables_length,
+.dataTables_wrapper .dataTables_filter {
+  margin-bottom: 12px;
+  color: #334155;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+.dataTables_wrapper .dataTables_length select,
+.dataTables_wrapper .dataTables_filter input {
+  border: 1.5px solid #BFDBFE;
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: #F8FAFC;
+  color: #0A1F44;
+  font-size: 0.83rem;
+  margin-left: 6px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.dataTables_wrapper .dataTables_length select:focus,
+.dataTables_wrapper .dataTables_filter input:focus {
+  border-color: #2563EB;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+table.dataTable thead tr:first-child th {
+  background: linear-gradient(180deg, #0A1F44 0%, #15346B 100%) !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+  font-size: 0.8rem !important;
+  letter-spacing: 0.01em;
+  padding: 11px 14px !important;
+  border-bottom: 3px solid #38BDF8 !important;
+  white-space: nowrap !important;
+  vertical-align: middle !important;
+}
+table.dataTable thead tr:nth-child(2) td {
+  background: #EFF6FF !important;
+  padding: 7px 8px !important;
+  border-bottom: 1.5px solid #BFDBFE !important;
+}
+table.dataTable thead tr:nth-child(2) input,
+table.dataTable thead tr:nth-child(2) select {
+  width: 100% !important;
+  min-width: 68px;
+  border: 1px solid #93C5FD !important;
+  border-radius: 6px !important;
+  padding: 4px 8px !important;
+  font-size: 0.78rem !important;
+  background: #FFFFFF !important;
+  color: #0A1F44 !important;
+  box-sizing: border-box;
+}
+table.dataTable tbody td {
+  padding: 9px 14px !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  color: #1E293B;
+  vertical-align: middle !important;
+  line-height: 1.45;
+}
+table.dataTable.stripe tbody tr.odd { background-color: #FFFFFF !important; }
+table.dataTable.stripe tbody tr.even { background-color: #F8FAFC !important; }
+table.dataTable.hover tbody tr:hover { background-color: #EFF6FF !important; }
+.dataTables_wrapper .dataTables_info {
+  color: #475569; font-size: 0.81rem; padding-top: 12px;
+}
+.dataTables_wrapper .dataTables_paginate {
+  padding-top: 10px;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button {
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  padding: 4px 10px !important;
+  margin-left: 3px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1E3A8A !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+  background: #EFF6FF !important;
+  border-color: #93C5FD !important;
+  color: #1D4ED8 !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button.current,
+.dataTables_wrapper .dataTables_paginate .paginate_button.current:hover {
+  background: linear-gradient(180deg, #1D4ED8 0%, #1E40AF 100%) !important;
+  border-color: #1D4ED8 !important;
+  color: #FFFFFF !important;
+}
+
+/* Plot & Map Card — Full-Width, Header Editorial Bebas Tabrakan Toolbar */
+.viz-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 20px 24px 16px 24px;
+  margin: 22px 0 28px 0;
+  box-shadow: 0 8px 26px rgba(10, 31, 68, 0.08);
+  border: 1px solid #CBDDF5;
+  border-top: 4px solid #2563EB;
+}
+.viz-head {
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #E2ECF8;
+}
+.viz-tag {
+  display: inline-block;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+  font-size: 0.69rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 9px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+.viz-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 1.03rem;
+  font-weight: 800;
+  color: #0A1F44;
+  line-height: 1.35;
+}
+.viz-sub {
+  font-size: 0.84rem;
+  color: #475569;
+  margin-top: 3px;
+  line-height: 1.45;
+}
+.viz-body { width: 100%; }
+.plotly, .html-widget, .leaflet { max-width: 100% !important; border-radius: 10px; }
+
+/* Interactive What-If Simulator Card */
+.sim-card {
+  background: linear-gradient(135deg, #EFF6FF 0%, #F0F9FF 100%);
+  border: 1.5px solid #93C5FD;
+  border-top: 5px solid #1D4ED8;
+  border-radius: 16px;
+  padding: 24px 26px;
+  margin: 24px 0 30px 0;
+  box-shadow: 0 10px 28px rgba(29, 78, 216, 0.11);
+}
+.sim-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.sim-ctrl label { display: block; font-size: 0.84rem; font-weight: 700; color: #0A1F44; margin-bottom: 5px; }
+.sim-ctrl input[type="range"] { width: 100%; accent-color: #1D4ED8; }
+.sim-out {
+  margin-top: 18px; padding: 16px 20px; border-radius: 12px;
+  background: linear-gradient(90deg, #0A1F44 0%, #1E3A8A 65%, #1D4ED8 100%);
+  color: #FFFFFF; display: flex; flex-wrap: wrap;
+  justify-content: space-between; align-items: center; gap: 14px;
+}
+.sim-out-val { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.48rem; font-weight: 800; color: #38BDF8; }
+
+/* Floating TOC — Royal Blue Active State */
+.tocify {
+  border: 1px solid #B6CEEC; border-top: 4px solid #1D4ED8; border-radius: 14px;
+  background: #FFFFFF; box-shadow: 0 10px 28px rgba(10, 31, 68, 0.10); font-size: 0.85rem;
+}
+.tocify .list-group-item { border: none; padding: 7px 14px; color: #334155; }
+.tocify .list-group-item:hover { background-color: #EFF6FF; color: #1D4ED8; }
+.list-group-item.active, .list-group-item.active:hover, .list-group-item.active:focus {
+  background: linear-gradient(90deg, #0A1F44 0%, #1D4ED8 100%) !important;
+  border-color: #1D4ED8 !important; color: #FFFFFF !important;
+  border-left: 4px solid #38BDF8 !important; font-weight: 700;
+}
+
+pre { overflow-x: auto; max-width: 100%; border-radius: 10px; border: 1px solid #CBDDF5; background: #F8FAFC; }
+pre, code { white-space: pre-wrap; word-break: break-word; }
+
+@media (max-width: 820px) {
+  .toc-content { padding: 20px 16px 28px 16px !important; border-radius: 14px; }
+  .hero-banner { padding: 20px 18px; }
+  .hero-banner .hero-title { font-size: 1.34rem; }
+  h2 { font-size: 1.12rem; padding: 10px 14px; margin-top: 32px; }
+  h3 { font-size: 1.02rem; }
+  .viz-card, .paper-tbl-card { padding: 14px 14px; }
+  .kpi-grid { grid-template-columns: 1fr; }
+  .kpi-value { font-size: 1.38rem; }
+  p, li { text-align: left; hyphens: none; }
+}
+```
+
+```{r core-pipeline, include=FALSE}
+# ==============================================================================
+# PIPELINE ANALISIS UTAMA: 100% DINAMIS DARI DATA, ZERO HARDCODING
+# ==============================================================================
+
+resolve_data_file <- function(candidates, required = TRUE) {
+  found <- candidates[file.exists(candidates)]
+  if (length(found) > 0) return(found[1])
+  if (required) {
+    stop(
+      "Berkas data tidak ditemukan (dicari di: ", paste(candidates, collapse = " atau "),
+      "). Pastikan folder 'Syntax dan Data' sudah diekstrak penuh dan berkas .Rmd tidak dipindahkan dari folder tersebut."
+    )
+  }
+  NA_character_
+}
+
+df <- read.csv(
+  resolve_data_file(c("dataset_kemiskinan_multidimensi_2026_clean.csv", "data/processed/dataset_kemiskinan_multidimensi_2026_clean.csv")),
+  stringsAsFactors = FALSE
+)
+master_path <- resolve_data_file("data/processed/master_bps_fsva_2026_full.csv", required = FALSE)
+df_master   <- if (!is.na(master_path)) read.csv(master_path, stringsAsFactors = FALSE) else NULL
+wb_latest   <- read.csv(resolve_data_file("data/processed/global_poverty_worldbank_latest.csv"), stringsAsFactors = FALSE)
+wb_panel    <- read.csv(resolve_data_file("data/processed/global_poverty_worldbank_panel_2015_2025.csv"), stringsAsFactors = FALSE)
+wb_all      <- read.csv(resolve_data_file("data/processed/global_poverty_worldbank_all_countries.csv"), stringsAsFactors = FALSE)
+
+wb_n_countries        <- nrow(wb_all)
+wb_idn_all            <- wb_all %>% filter(iso3 == "IDN")
+wb_idn_rank           <- wb_idn_all$rank_umic[1]
+wb_n_lower_than_idn   <- sum(wb_all$pov_830_umic < wb_idn_all$pov_830_umic[1], na.rm = TRUE)
+wb_pct_lower_than_idn <- wb_n_lower_than_idn / wb_n_countries * 100
+
+features <- c("rls", "uhh", "stunting", "tanpa_air_bersih", "pou")
+feat_labels <- c(
+  rls              = "Rata-rata Lama Sekolah (Tahun)",
+  uhh              = "Umur Harapan Hidup (Tahun)",
+  stunting         = "Prevalensi Balita Stunting (%)",
+  tanpa_air_bersih = "RT Tanpa Akses Air Bersih (%)",
+  pou              = "Prevalence of Undernourishment (%)"
+)
+target <- "p0_miskin"
+
+stopifnot(
+  nrow(df) == 514,
+  all(c(target, features, "kawasan", "tipe", "kode_bps", "kode_fsva") %in% names(df)),
+  !any(duplicated(df$kode_bps)),
+  sum(is.na(df[, c(target, features)])) == 0
+)
+
+cross_val_r <- if (!is.null(df_master) && all(c("p0_miskin", "fsva_miskin") %in% names(df_master))) {
+  cor(df_master$p0_miskin, df_master$fsva_miskin, use = "complete.obs")
+} else {
+  NA_real_
+}
+
+calc_skew <- function(x) {
+  m <- mean(x); s <- sd(x)
+  mean(((x - m) / s)^3)
+}
+cor_x <- cor(df[, features])
+vif_x <- diag(solve(cor_x))
+r_with_y <- sapply(df[, features], function(x) cor(x, df[[target]]))
+
+desc_tbl <- data.frame(
+  Variabel = c(target, features),
+  Label    = c("Persentase Penduduk Miskin (%)", unname(feat_labels[features])),
+  Min      = sapply(df[, c(target, features)], min),
+  Q1       = sapply(df[, c(target, features)], quantile, probs = 0.25),
+  Median   = sapply(df[, c(target, features)], median),
+  Mean     = sapply(df[, c(target, features)], mean),
+  Q3       = sapply(df[, c(target, features)], quantile, probs = 0.75),
+  Max      = sapply(df[, c(target, features)], max),
+  SD       = sapply(df[, c(target, features)], sd),
+  Skew     = sapply(df[, c(target, features)], calc_skew),
+  r_Y      = c(1.0, as.numeric(r_with_y)),
+  VIF      = c(NA_real_, as.numeric(vif_x)),
+  stringsAsFactors = FALSE
+)
+
+wb_idn <- wb_latest %>% filter(iso3 == "IDN")
+wb_wld <- wb_latest %>% filter(iso3 == "WLD")
+wb_eas <- wb_latest %>% filter(iso3 == "EAS")
+wb_tha <- wb_latest %>% filter(iso3 == "THA")
+wb_mys <- wb_latest %>% filter(iso3 == "MYS")
+wb_chn <- wb_latest %>% filter(iso3 == "CHN")
+wb_vnm <- wb_latest %>% filter(iso3 == "VNM")
+
+# Seed eksplisit untuk reproduksibilitas penuh di seluruh pipeline
+SEED_MAIN          <- 42L
+NN_ENSEMBLE_SEEDS  <- c(43L, 44L, 45L, 46L, 47L)  # 5-seed ensemble averaging Shallow NN
+DNN_ENSEMBLE_SEEDS <- c(43L, 44L, 45L)            # 3-seed ensemble averaging Deep NN
+
+# Split berstrata kawasan 80:20 (set.seed(42))
+set.seed(SEED_MAIN)
+train_idx <- unlist(lapply(split(seq_len(nrow(df)), df$kawasan), function(idx) {
+  sample(idx, size = round(0.8 * length(idx)))
+}))
+train_df <- df[train_idx, ]
+test_df  <- df[-train_idx, ]
+stopifnot(nrow(train_df) + nrow(test_df) == nrow(df))
+
+split_summary <- df %>%
+  mutate(Set = ifelse(seq_len(nrow(df)) %in% train_idx, "Train (80%)", "Test (20%)")) %>%
+  group_by(kawasan, Set) %>%
+  summarise(n = n(), mean_p0 = mean(p0_miskin), .groups = "drop") %>%
+  pivot_wider(names_from = Set, values_from = c(n, mean_p0))
+
+# 5-Fold Stratified CV pada data latih
+set.seed(SEED_MAIN)
+fold_id <- integer(nrow(train_df))
+for (idx in split(seq_len(nrow(train_df)), train_df$kawasan)) {
+  fold_id[idx] <- sample(rep(1:5, length.out = length(idx)))
+}
+
+scale_pair <- function(x_tr, x_te) {
+  mu <- colMeans(x_tr)
+  sd <- apply(x_tr, 2, sd)
+  list(
+    tr = as.data.frame(scale(x_tr, center = mu, scale = sd)),
+    te = as.data.frame(scale(x_te, center = mu, scale = sd)),
+    mu = mu,
+    sd = sd
+  )
+}
+
+calc_metrics <- function(y_true, y_pred) {
+  err <- y_true - y_pred
+  c(
+    RMSE = sqrt(mean(err^2)),
+    MAE  = mean(abs(err)),
+    R2   = 1 - sum(err^2) / sum((y_true - mean(y_true))^2),
+    MAPE = mean(abs(err / y_true)) * 100
+  )
+}
+
+fit_predict_nn <- function(x_tr, y_tr, x_te, size, decay, seeds = NN_ENSEMBLE_SEEDS, return_meta = FALSE) {
+  y_max <- max(y_tr)
+  nonconv <- 0L
+  preds <- sapply(seeds, function(s) {
+    set.seed(s)
+    m <- nnet(
+      x = as.matrix(x_tr), y = y_tr / y_max,
+      size = size, decay = decay, linout = TRUE, maxit = 2000, MaxNWts = 10000, trace = FALSE
+    )
+    if (!is.null(m$convergence) && m$convergence != 0) nonconv <<- nonconv + 1L
+    as.numeric(predict(m, as.matrix(x_te))) * y_max
+  })
+  if (return_meta) {
+    list(pred = rowMeans(preds), nonconv = nonconv)
+  } else {
+    rowMeans(preds)
+  }
+}
+
+# --- Deep Neural Network (DNN) Murni R (Xavier + Tanh + L2 + Full-Batch Adam) ---
+# Mengikuti Modul Praktikum 6: Neural Network dan Deep Neural Network (FMIPA Unpad)
+fit_dnn <- function(x_tr, y_tr, hidden = c(8L, 4L), lambda = 0.01, epochs = 400L, lr = 0.01, seed = 42) {
+  x <- as.matrix(x_tr)
+  my <- mean(y_tr); sy <- sd(y_tr)
+  y <- matrix((y_tr - my) / sy, ncol = 1)
+  dims <- c(ncol(x), as.integer(hidden), 1L)
+  L <- length(dims) - 1L; n <- nrow(x)
+  set.seed(seed)
+  W <- lapply(seq_len(L), function(l) {
+    batas <- sqrt(6 / (dims[l] + dims[l + 1]))
+    matrix(runif(dims[l] * dims[l + 1], -batas, batas), dims[l], dims[l + 1])
+  })
+  b <- lapply(seq_len(L), function(l) matrix(0, 1, dims[l + 1]))
+  mW <- vW <- lapply(W, function(z) z * 0)
+  mb <- vb <- lapply(b, function(z) z * 0)
+  history <- data.frame(epoch = seq_len(epochs), MSE = NA_real_, Loss = NA_real_)
+  beta1 <- 0.9; beta2 <- 0.999; eps <- 1e-8
+  for (tt in seq_len(epochs)) {
+    A <- vector("list", L + 1L); A[[1]] <- x
+    for (l in seq_len(L)) {
+      z <- sweep(A[[l]] %*% W[[l]], 2, as.numeric(b[[l]]), "+")
+      A[[l + 1L]] <- if (l < L) tanh(z) else z
+    }
+    err <- A[[L + 1L]] - y
+    history$MSE[tt]  <- mean(err^2)
+    history$Loss[tt] <- history$MSE[tt] + lambda * sum(vapply(W, function(z) sum(z^2), numeric(1)))
+    delta <- 2 * err / n
+    gW <- gb <- vector("list", L)
+    for (l in rev(seq_len(L))) {
+      gW[[l]] <- crossprod(A[[l]], delta) + 2 * lambda * W[[l]]
+      gb[[l]] <- matrix(colSums(delta), nrow = 1)
+      if (l > 1L) delta <- (delta %*% t(W[[l]])) * (1 - A[[l]]^2)
+    }
+    for (l in seq_len(L)) {
+      mW[[l]] <- beta1 * mW[[l]] + (1 - beta1) * gW[[l]]
+      vW[[l]] <- beta2 * vW[[l]] + (1 - beta2) * gW[[l]]^2
+      mb[[l]] <- beta1 * mb[[l]] + (1 - beta1) * gb[[l]]
+      vb[[l]] <- beta2 * vb[[l]] + (1 - beta2) * gb[[l]]^2
+      W[[l]]  <- W[[l]] - lr * (mW[[l]] / (1 - beta1^tt)) / (sqrt(vW[[l]] / (1 - beta2^tt)) + eps)
+      b[[l]]  <- b[[l]] - lr * (mb[[l]] / (1 - beta1^tt)) / (sqrt(vb[[l]] / (1 - beta2^tt)) + eps)
+    }
+  }
+  list(
+    W = W, b = b, my = my, sy = sy, hidden = hidden, lambda = lambda, epochs = epochs,
+    history = history,
+    n_parameter = sum(vapply(W, length, integer(1))) + sum(vapply(b, length, integer(1)))
+  )
+}
+
+pred_dnn <- function(obj, x_te) {
+  a <- as.matrix(x_te)
+  L <- length(obj$W)
+  for (l in seq_len(L)) {
+    a <- sweep(a %*% obj$W[[l]], 2, as.numeric(obj$b[[l]]), "+")
+    if (l < L) a <- tanh(a)
+  }
+  as.numeric(a) * obj$sy + obj$my
+}
+
+fit_predict_dnn <- function(x_tr, y_tr, x_te, hidden, lambda, epochs, seeds = DNN_ENSEMBLE_SEEDS) {
+  fits <- lapply(seeds, function(s) fit_dnn(x_tr, y_tr, hidden = hidden, lambda = lambda, epochs = epochs, lr = 0.01, seed = s))
+  preds <- sapply(fits, function(f) pred_dnn(f, x_te))
+  list(pred = rowMeans(preds), fits = fits)
+}
+
+# --- Hyperparameter Tuning SVR (60 kombinasi: 48 rbfdot + 12 vanilladot) ---
+svr_grid <- rbind(
+  expand.grid(kernel = "rbfdot",     C = c(1, 5, 10, 25), epsilon = c(0.05, 0.1, 0.2), sigma = c(0.05, 0.1, 0.2, 0.5), stringsAsFactors = FALSE),
+  expand.grid(kernel = "vanilladot", C = c(1, 5, 10, 25), epsilon = c(0.05, 0.1, 0.2), sigma = NA_real_,                stringsAsFactors = FALSE)
+)
+
+fit_svr_one <- function(x_tr, y_tr, kernel, C, epsilon, sigma) {
+  set.seed(42)
+  if (kernel == "rbfdot") {
+    ksvm(x = as.matrix(x_tr), y = y_tr, type = "eps-svr", kernel = "rbfdot",
+         kpar = list(sigma = sigma), C = C, epsilon = epsilon, scaled = FALSE)
+  } else {
+    ksvm(x = as.matrix(x_tr), y = y_tr, type = "eps-svr", kernel = "vanilladot",
+         C = C, epsilon = epsilon, scaled = FALSE)
+  }
+}
+
+svr_cv_mat <- sapply(seq_len(nrow(svr_grid)), function(g) {
+  oof <- numeric(nrow(train_df))
+  for (k in 1:5) {
+    tr <- fold_id != k; va <- fold_id == k
+    sc <- scale_pair(train_df[tr, features], train_df[va, features])
+    m  <- fit_svr_one(sc$tr, train_df[[target]][tr], svr_grid$kernel[g], svr_grid$C[g], svr_grid$epsilon[g], svr_grid$sigma[g])
+    oof[va] <- as.numeric(predict(m, as.matrix(sc$te)))
+  }
+  calc_metrics(train_df[[target]], oof)
+})
+svr_results   <- cbind(svr_grid, t(svr_cv_mat)) %>% arrange(RMSE)
+best_svr_cfg  <- svr_results[1, ]
+worst_svr_cfg <- svr_results[nrow(svr_results), ]
+
+svr_fold_eval <- do.call(rbind, lapply(1:5, function(k) {
+  tr <- fold_id != k; va <- fold_id == k
+  sc <- scale_pair(train_df[tr, features], train_df[va, features])
+  m  <- fit_svr_one(sc$tr, train_df[[target]][tr], best_svr_cfg$kernel, best_svr_cfg$C, best_svr_cfg$epsilon, best_svr_cfg$sigma)
+  p  <- as.numeric(predict(m, as.matrix(sc$te)))
+  data.frame(Fold = paste("Fold", k), n_val = sum(va), t(calc_metrics(train_df[[target]][va], p)))
+}))
+
+# --- Hyperparameter Tuning Neural Network (16 kombinasi, 5-seed ensemble) ---
+nn_grid <- expand.grid(size = c(3, 5, 8, 12), decay = c(0.01, 0.05, 0.1, 0.5))
+
+nn_nonconv_vec <- integer(nrow(nn_grid))
+nn_cv_mat <- sapply(seq_len(nrow(nn_grid)), function(g) {
+  oof <- numeric(nrow(train_df))
+  nc <- 0L
+  for (k in 1:5) {
+    tr <- fold_id != k; va <- fold_id == k
+    sc <- scale_pair(train_df[tr, features], train_df[va, features])
+    res <- fit_predict_nn(sc$tr, train_df[[target]][tr], sc$te, size = nn_grid$size[g], decay = nn_grid$decay[g], return_meta = TRUE)
+    oof[va] <- res$pred
+    nc <- nc + res$nonconv
+  }
+  nn_nonconv_vec[g] <<- nc
+  calc_metrics(train_df[[target]], oof)
+})
+nn_results   <- cbind(nn_grid, Belum_Konvergen = nn_nonconv_vec, t(nn_cv_mat)) %>% arrange(RMSE)
+best_nn_cfg  <- nn_results[1, ]
+worst_nn_cfg <- nn_results[nrow(nn_results), ]
+
+nn_fold_eval <- do.call(rbind, lapply(1:5, function(k) {
+  tr <- fold_id != k; va <- fold_id == k
+  sc <- scale_pair(train_df[tr, features], train_df[va, features])
+  p  <- fit_predict_nn(sc$tr, train_df[[target]][tr], sc$te, best_nn_cfg$size, best_nn_cfg$decay)
+  data.frame(Fold = paste("Fold", k), n_val = sum(va), t(calc_metrics(train_df[[target]][va], p)))
+}))
+
+# --- Hyperparameter Tuning Deep Neural Network (8 kombinasi, 3-seed ensemble) ---
+dnn_archs <- list("5-8-4-1" = c(8L, 4L), "5-8-4-2-1" = c(8L, 4L, 2L))
+dnn_grid  <- expand.grid(
+  arsitektur = names(dnn_archs),
+  lambda = c(0.001, 0.01),
+  epochs = c(300L, 600L),
+  stringsAsFactors = FALSE
+)
+
+dnn_cv_mat <- sapply(seq_len(nrow(dnn_grid)), function(g) {
+  oof <- numeric(nrow(train_df))
+  for (k in 1:5) {
+    tr <- fold_id != k; va <- fold_id == k
+    sc <- scale_pair(train_df[tr, features], train_df[va, features])
+    oof[va] <- fit_predict_dnn(
+      sc$tr, train_df[[target]][tr], sc$te,
+      hidden = dnn_archs[[dnn_grid$arsitektur[g]]],
+      lambda = dnn_grid$lambda[g],
+      epochs = dnn_grid$epochs[g]
+    )$pred
+  }
+  calc_metrics(train_df[[target]], oof)
+})
+dnn_results  <- cbind(dnn_grid, t(dnn_cv_mat)) %>% arrange(RMSE)
+best_dnn_cfg <- dnn_results[1, ]
+
+dnn_fold_eval <- do.call(rbind, lapply(1:5, function(k) {
+  tr <- fold_id != k; va <- fold_id == k
+  sc <- scale_pair(train_df[tr, features], train_df[va, features])
+  p  <- fit_predict_dnn(
+    sc$tr, train_df[[target]][tr], sc$te,
+    hidden = dnn_archs[[best_dnn_cfg$arsitektur]],
+    lambda = best_dnn_cfg$lambda,
+    epochs = best_dnn_cfg$epochs
+  )$pred
+  data.frame(Fold = paste("Fold", k), n_val = sum(va), t(calc_metrics(train_df[[target]][va], p)))
+}))
+
+# --- Evaluasi Final pada Data Uji (20%) & Baseline OLS + Mean Baseline ---
+sc_full <- scale_pair(train_df[, features], test_df[, features])
+sc_all  <- as.data.frame(scale(df[, features], center = sc_full$mu, scale = sc_full$sd))
+
+svr_final     <- fit_svr_one(sc_full$tr, train_df[[target]], best_svr_cfg$kernel, best_svr_cfg$C, best_svr_cfg$epsilon, best_svr_cfg$sigma)
+svr_nsv       <- kernlab::nSV(svr_final)
+pred_svr_test <- as.numeric(predict(svr_final, as.matrix(sc_full$te)))
+pred_svr_all  <- as.numeric(predict(svr_final, as.matrix(sc_all)))
+
+nn_final_te   <- fit_predict_nn(sc_full$tr, train_df[[target]], sc_full$te, best_nn_cfg$size, best_nn_cfg$decay, return_meta = TRUE)
+pred_nn_test  <- nn_final_te$pred
+nn_nonconv_final <- nn_final_te$nonconv
+nn_n_params   <- (length(features) + 1L) * best_nn_cfg$size + (best_nn_cfg$size + 1L)
+pred_nn_all   <- fit_predict_nn(sc_full$tr, train_df[[target]], sc_all,     best_nn_cfg$size, best_nn_cfg$decay)
+
+dnn_final_obj <- fit_predict_dnn(
+  sc_full$tr, train_df[[target]], sc_full$te,
+  hidden = dnn_archs[[best_dnn_cfg$arsitektur]],
+  lambda = best_dnn_cfg$lambda,
+  epochs = best_dnn_cfg$epochs
+)
+pred_dnn_test <- dnn_final_obj$pred
+dnn_n_params  <- dnn_final_obj$fits[[1]]$n_parameter
+dnn_history   <- dnn_final_obj$fits[[1]]$history
+pred_dnn_all  <- rowMeans(sapply(dnn_final_obj$fits, function(f) pred_dnn(f, sc_all)))
+
+ols_fit        <- lm(y ~ ., data = cbind(y = train_df[[target]], sc_full$tr))
+pred_ols_test  <- as.numeric(predict(ols_fit, newdata = sc_full$te))
+pred_ols_all   <- as.numeric(predict(ols_fit, newdata = sc_all))
+ols_raw_fit    <- lm(p0_miskin ~ rls + uhh + stunting + tanpa_air_bersih + pou, data = train_df)
+ols_coefs      <- coef(ols_raw_fit)
+pred_mean_test <- rep(mean(train_df[[target]]), nrow(test_df))
+
+m_svr_test  <- calc_metrics(test_df[[target]], pred_svr_test)
+m_nn_test   <- calc_metrics(test_df[[target]], pred_nn_test)
+m_dnn_test  <- calc_metrics(test_df[[target]], pred_dnn_test)
+m_ols_test  <- calc_metrics(test_df[[target]], pred_ols_test)
+m_mean_test <- calc_metrics(test_df[[target]], pred_mean_test)
+
+# Cek prediksi di luar rentang wajar [0%, 100%] pada Test Set (Modul 6)
+oor_check <- c(
+  SVR = sum(pred_svr_test < 0 | pred_svr_test > 100),
+  NN  = sum(pred_nn_test  < 0 | pred_nn_test  > 100),
+  DNN = sum(pred_dnn_test < 0 | pred_dnn_test > 100),
+  OLS = sum(pred_ols_test < 0 | pred_ols_test > 100)
+)
+
+svr_label <- if (best_svr_cfg$kernel == "rbfdot") {
+  paste0("SVR (rbfdot, C=", best_svr_cfg$C, ", eps=", best_svr_cfg$epsilon, ", sigma=", best_svr_cfg$sigma, ")")
+} else {
+  paste0("SVR (vanilladot, C=", best_svr_cfg$C, ", eps=", best_svr_cfg$epsilon, ")")
+}
+nn_label  <- paste0("Shallow NN (size=", best_nn_cfg$size, ", decay=", best_nn_cfg$decay, ", 5-seed)")
+dnn_label <- paste0("Deep NN (", best_dnn_cfg$arsitektur, ", λ=", best_dnn_cfg$lambda, ", ep=", best_dnn_cfg$epochs, ", 3-seed)")
+
+eval_tbl <- rbind(
+  data.frame(Model = svr_label, CV_RMSE = best_svr_cfg$RMSE, CV_R2 = best_svr_cfg$R2, t(m_svr_test),  stringsAsFactors = FALSE),
+  data.frame(Model = nn_label,  CV_RMSE = best_nn_cfg$RMSE,  CV_R2 = best_nn_cfg$R2,  t(m_nn_test),   stringsAsFactors = FALSE),
+  data.frame(Model = dnn_label, CV_RMSE = best_dnn_cfg$RMSE, CV_R2 = best_dnn_cfg$R2, t(m_dnn_test),  stringsAsFactors = FALSE),
+  data.frame(Model = "Baseline Linear (OLS — Referensi)", CV_RMSE = NA_real_, CV_R2 = NA_real_, t(m_ols_test),  stringsAsFactors = FALSE),
+  data.frame(Model = "Baseline Rata-rata Latih (Null Model)", CV_RMSE = NA_real_, CV_R2 = NA_real_, t(m_mean_test), stringsAsFactors = FALSE)
+)
+
+ols_row_idx  <- 4L
+mean_row_idx <- 5L
+cand_order   <- order(eval_tbl$RMSE[1:3])
+best_row_idx <- cand_order[1]
+other_row_idx <- cand_order[2]
+cand_names   <- c("SVR", "Shallow NN", "Deep NN")
+best_name    <- cand_names[best_row_idx]
+other_name   <- cand_names[other_row_idx]
+best_pred_test <- list(pred_svr_test, pred_nn_test, pred_dnn_test)[[best_row_idx]]
+best_pred_all  <- list(pred_svr_all,  pred_nn_all,  pred_dnn_all)[[best_row_idx]]
+
+# Permutation Feature Importance (50 permutasi pada Test Set)
+base_rmse <- eval_tbl$RMSE[best_row_idx]
+set.seed(42)
+imp_vals <- sapply(features, function(f) {
+  mean(replicate(50, {
+    x_perm <- sc_full$te
+    x_perm[[f]] <- sample(x_perm[[f]])
+    p <- if (best_row_idx == 1L) {
+      as.numeric(predict(svr_final, as.matrix(x_perm)))
+    } else if (best_row_idx == 2L) {
+      fit_predict_nn(sc_full$tr, train_df[[target]], x_perm, best_nn_cfg$size, best_nn_cfg$decay)
+    } else {
+      rowMeans(sapply(dnn_final_obj$fits, function(fm) pred_dnn(fm, x_perm)))
+    }
+    calc_metrics(test_df[[target]], p)["RMSE"] - base_rmse
+  }))
+})
+
+imp_df <- data.frame(
+  Fitur      = names(imp_vals),
+  Label      = unname(feat_labels[names(imp_vals)]),
+  Delta_RMSE = as.numeric(imp_vals),
+  Share_Pct  = as.numeric(imp_vals) / sum(pmax(imp_vals, 0)) * 100,
+  stringsAsFactors = FALSE
+) %>% arrange(desc(Delta_RMSE))
+
+# Prediksi & Residual seluruh 514 Kab/Kota
+pred_df <- df %>%
+  mutate(
+    split         = ifelse(seq_len(nrow(df)) %in% train_idx, "Train", "Test"),
+    pred_svr      = round(pred_svr_all, 2),
+    pred_nn       = round(pred_nn_all, 2),
+    pred_dnn      = round(pred_dnn_all, 2),
+    pred_ols      = round(pred_ols_all, 2),
+    pred_best     = round(best_pred_all, 2),
+    residual_best = round(p0_miskin - best_pred_all, 2)
+  )
+
+top5_pos     <- pred_df %>% arrange(desc(residual_best)) %>% head(5)
+top5_neg     <- pred_df %>% arrange(residual_best) %>% head(5)
+top1_low_p0  <- pred_df %>% arrange(p0_miskin) %>% head(1)
+top1_high_p0 <- pred_df %>% arrange(desc(p0_miskin)) %>% head(1)
+
+kawasan_stat <- pred_df %>%
+  group_by(kawasan) %>%
+  summarise(
+    n = n(),
+    mean_p0 = mean(p0_miskin),
+    med_p0  = median(p0_miskin),
+    mean_pred = mean(pred_best),
+    mean_res  = mean(residual_best),
+    mean_uhh  = mean(uhh),
+    mean_rls  = mean(rls),
+    mean_stunt = mean(stunting),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(mean_p0))
+
+prov_stat <- pred_df %>%
+  group_by(provinsi, kawasan) %>%
+  summarise(
+    n_kabkota  = n(),
+    mean_p0    = round(mean(p0_miskin), 2),
+    mean_pred  = round(mean(pred_best), 2),
+    mean_res   = round(mean(residual_best), 2),
+    mean_rls   = round(mean(rls), 2),
+    mean_uhh   = round(mean(uhh), 2),
+    mean_stunt = round(mean(stunting), 2),
+    mean_air   = round(mean(tanpa_air_bersih), 2),
+    mean_pou   = round(mean(pou), 2),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(mean_p0))
+```
+
+```{r hero-banner, echo=FALSE, results='asis'}
+cat(sprintf(
+'<div class="hero-banner">
+<div class="hero-badges">
+<span class="hero-badge badge-teal">SDG 1 · No Poverty (Target 1.1 &amp; 1.2)</span>
+<span class="hero-badge badge-amber">Irisan SDG 2.1.1 · PoU</span>
+<span class="hero-badge badge-coral">514 Kab/Kota · 2026</span>
+<span class="hero-badge badge-light">UAS Data Mining</span>
+</div>
+<div class="hero-title">Pemodelan dan Pemetaan Kemiskinan Multidimensi 514 Kabupaten/Kota di Indonesia Tahun 2026: Perbandingan SVR dan Neural Network</div>
+<p class="hero-meta"><strong>Penulis:</strong> [NAMA] ([NPM]) &nbsp;·&nbsp; <strong>Kelas:</strong> [KELAS] &nbsp;·&nbsp; <strong>Mata Kuliah:</strong> Data Mining (S1 Statistika, FMIPA Universitas Padjadjaran)<br/><strong>Cakupan:</strong> %d Wilayah (%d Kabupaten, %d Kota) &nbsp;·&nbsp; <strong>Sumber:</strong> BPS Pusat 2026, FSVA Bapanas 2026, &amp; World Bank (2021 PPP)</p>
+</div>\n',
+  nrow(df), sum(df$tipe == "Kabupaten"), sum(df$tipe == "Kota")
+))
+```
+
+## Ringkasan Eksekutif
+
+```{r kpi-cards, echo=FALSE, results='asis'}
+cv_r_txt <- ifelse(is.na(cross_val_r), "[data tidak tersedia]", fmt_num(cross_val_r, 4))
+cat(sprintf(
+'<div class="kpi-grid">
+<div class="kpi-card navy">
+<div class="kpi-label">Cakupan Data Resmi 2026</div>
+<div class="kpi-value">%d Kab/Kota</div>
+<div class="kpi-sub">0 <em>missing</em> · Validasi silang BPS–FSVA <em>r</em> = %s</div>
+</div>
+<div class="kpi-card teal">
+<div class="kpi-label">Model Terbaik (Otomatis)</div>
+<div class="kpi-value">%s</div>
+<div class="kpi-sub">Test RMSE %s · MAE %s pp · R² %s</div>
+</div>
+<div class="kpi-card amber">
+<div class="kpi-label">Prediktor Paling Dominan</div>
+<div class="kpi-value">%s</div>
+<div class="kpi-sub">+%s RMSE (%s%% pangsa relatif)</div>
+</div>
+<div class="kpi-card coral">
+<div class="kpi-label">Kemiskinan Global RI ($8,30 PPP)</div>
+<div class="kpi-value">%s%%</div>
+<div class="kpi-sub">Vs Dunia %s%% &amp; Garis Nasional %s%% (%d)</div>
+</div>
+</div>\n',
+  nrow(df), cv_r_txt,
+  best_name,
+  fmt_num(eval_tbl$RMSE[best_row_idx], 3), fmt_num(eval_tbl$MAE[best_row_idx], 3), fmt_num(eval_tbl$R2[best_row_idx], 3),
+  imp_df$Fitur[1], fmt_num(imp_df$Delta_RMSE[1], 3), fmt_num(imp_df$Share_Pct[1], 1),
+  fmt_num(wb_idn$pov_830_umic, 1), fmt_num(wb_wld$pov_830_umic, 1), fmt_num(wb_idn$pov_national, 1), wb_idn$year_umic
+))
+```
+
+<div class="insight-box">
+<div class="insight-title">Intisari Penelitian</div>
+Penelitian ini memodelkan dan memetakan kemiskinan multidimensi pada seluruh `r nrow(df)` kabupaten/kota di Indonesia tahun 2026. Lima indikator non-moneter resmi dari BPS dan FSVA digunakan untuk memprediksi Persentase Penduduk Miskin (<code>p0_miskin</code>). Melalui <em>hyperparameter tuning</em> pada 5-Fold Stratified CV tanpa kebocoran data (`r nrow(svr_grid)` konfigurasi SVR, `r nrow(nn_grid)` konfigurasi Shallow NN, dan `r nrow(dnn_grid)` konfigurasi Deep NN), `r best_name` memperoleh performa uji terbaik (CV RMSE = `r fmt_num(eval_tbl$CV_RMSE[best_row_idx], 3)`, Test RMSE = `r fmt_num(eval_tbl$RMSE[best_row_idx], 3)`, Test MAE = `r fmt_num(eval_tbl$MAE[best_row_idx], 3)` pp, Test R² = `r fmt_num(eval_tbl$R2[best_row_idx], 3)`). Model tersebut mengungguli `r other_name` (Test RMSE = `r fmt_num(eval_tbl$RMSE[other_row_idx], 3)`), regresi linear OLS (Test RMSE = `r fmt_num(eval_tbl$RMSE[ols_row_idx], 3)`), dan baseline rata-rata latih (Test RMSE = `r fmt_num(eval_tbl$RMSE[mean_row_idx], 3)`). Indikator kesehatan (`r imp_df$Label[1]` dan `r imp_df$Label[2]`) memberi kontribusi terbesar terhadap akurasi prediksi, sementara peta choropleth memperlihatkan ketimpangan struktural di Papua dan NTT serta ketertinggalan layanan dasar di Maluku Utara.
+<p style="margin-top:10px; margin-bottom:0; font-size:0.88rem;"><strong>Kata Kunci:</strong> kemiskinan multidimensi, SDG 1, Support Vector Regression (SVR), Neural Network, Deep Neural Network, pemetaan wilayah, Indonesia.</p>
+</div>
+
+## Petunjuk Reproduksibilitas, Lingkungan R, dan Sumber Data Resmi
+
+### Struktur Direktori dan Cara Menjalankan (*Relative Path* Tanpa `.Rproj`)
+
+Untuk menjaga keterulangan hasil (*reproducibility*), ekstrak seluruh folder `Syntax dan Data` secara utuh, buka berkas `.Rmd` (atau `analisis_kemiskinan_SVR_NN.R`) langsung di RStudio, lalu klik **Knit** (untuk `.Rmd`) atau **Source** (untuk `.R`) tanpa perlu `.Rproj` maupun `setwd()`. Susunan folder portabel adalah sebagai berikut:
+
+```text
+Syntax dan Data/
+├── Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf        # Panduan lengkap + troubleshooting
+├── install_packages.R                             # Skrip sekali jalan untuk instalasi paket R
+├── analisis_kemiskinan_SVR_NN.R                   # Skrip R end-to-end (Console + 12 Plots)
+├── analisis_kemiskinan_multidimensi_2026_v2.Rmd   # Berkas utama R Markdown ini
+├── dataset_kemiskinan_multidimensi_2026_clean.csv # Dataset final siap model (514 kab/kota, 2026)
+├── data/
+│   ├── raw/
+│   │   ├── bps_kabkota_2026.csv                   # Data mentah BPS 2026 (ID 621, 415, 2206)
+│   │   ├── bps_metadata.json                      # Metadata resmi tabel BPS
+│   │   └── fsva_map_2026_level1.json              # Peta TopoJSON 514 kab/kota + atribut FSVA 2026
+│   └── processed/
+│       ├── master_bps_fsva_2026_full.csv          # Gabungan BPS + FSVA (untuk validasi silang p0 vs fsva)
+│       ├── global_poverty_worldbank_latest.csv    # Benchmark kemiskinan global World Bank (2021 PPP)
+│       ├── global_poverty_worldbank_all_countries.csv # Peringkat seluruh 162 negara dunia (2021 PPP)
+│       ├── global_poverty_worldbank_panel_2015_2025.csv # Tren kemiskinan global 2015-2025
+│       └── kamus_data.md                          # Kamus data lengkap variabel penelitian
+└── scripts/                                       # Tahap pra-R (pengambilan & harmonisasi data Python)
+    ├── fetch_bps_2026.py                          # Pengambil data resmi BPS 2026
+    ├── fetch_worldbank_global.py                  # Pengambil data World Bank Open Data API (2021 PPP)
+    ├── fetch_worldbank_all_countries.py           # Pengambil data seluruh negara dunia (World Bank API)
+    └── prepare_dataset.py                         # Harmonisasi 514 kab/kota BPS + FSVA & validasi silang
+```
+
+Instal seluruh paket yang dibutuhkan sekali saja di Console RStudio dengan menjalankan `source("install_packages.R")` (bukan di dalam proses *Knit*), lalu pilih Knit to HTML. Informasi versi R, sistem operasi, dan seluruh paket yang termuat tercatat otomatis pada Lampiran C (`sessionInfo()`).
+
+```{r install-packages, eval=FALSE}
+# Cara tercepat (hanya menginstal paket yang belum terpasang):
+# source("install_packages.R")
+#
+# Atau instal manual sekali di Console RStudio:
+# install.packages(c(
+#   "dplyr", "tidyr", "ggplot2", "scales",
+#   "kernlab", "nnet", "plotly", "DT",
+#   "knitr", "jsonlite", "htmltools", "sf", "leaflet", "rmarkdown"
+# ))
+```
+
+### Standar Konsistensi Angka dan Konfigurasi *Seed*
+
+Pemecahan data berstrata 80:20, 5-Fold CV, pelatihan SVR, dan perhitungan Permutation Importance seluruhnya menggunakan `SEED_MAIN = 42`. Untuk menstabilkan bobot awal acak, Shallow NN (*5-seed ensemble averaging*) memakai `NN_ENSEMBLE_SEEDS = c(43, 44, 45, 46, 47)`, sedangkan Deep NN (*3-seed ensemble averaging*) memakai `DNN_ENSEMBLE_SEEDS = c(43, 44, 45)`.
+
+Seluruh metrik `RMSE`, `MAE`, dan `R²` dilaporkan seragam sampai 3 angka di belakang koma, sedangkan `MAPE` dilaporkan sampai 2 angka di belakang koma agar angka tetap sama pada berkas `.Rmd`, ekspor `.csv`, laporan PDF, dan dashboard.
+
+### Tautan Sumber Data dan Metadata Resmi (Tahap Pra-R)
+
+Pengambilan data mentah dan harmonisasi 514 kabupaten/kota dilakukan pada tahap pra-R dengan skrip Python di folder `scripts/` (`fetch_bps_2026.py`, `fetch_worldbank_global.py`, `prepare_dataset.py`). Setiap baris pada Tabel 0 mengarah langsung ke halaman tabel atau indikator tempat variabel diambil.
+
+```{r repro-sources-table, echo=FALSE}
+src_tbl <- data.frame(
+  Instansi = c(
+    '<span class="src-org">BPS Pusat</span>',
+    '<span class="src-org">BPS Pusat</span>',
+    '<span class="src-org">BPS Pusat</span>',
+    '<span class="src-org fsva">FSVA Bapanas</span>',
+    '<span class="src-org fsva">FSVA Bapanas</span>',
+    '<span class="src-org fsva">FSVA Bapanas</span>',
+    '<span class="src-org wb">World Bank</span>',
+    '<span class="src-org wb">World Bank</span>',
+    '<span class="src-org wb">World Bank</span>',
+    '<span class="src-org wb">World Bank</span>'
+  ),
+  Variabel = c(
+    "<code>p0_miskin</code> (Y)",
+    "<code>rls</code> (X₁)",
+    "<code>uhh</code> (X₂)",
+    "<code>stunting</code> (X₃)",
+    "<code>tanpa_air_bersih</code> (X₄)",
+    "<code>pou</code> (X₅) &amp; Peta",
+    "<code>pov_830_umic</code>",
+    "<code>pov_420_lmic</code>",
+    "<code>pov_300_extreme</code>",
+    "<code>pov_national</code>"
+  ),
+  Indikator = c(
+    "Persentase Penduduk Miskin — P0 (ID 621, 2026)",
+    "Rata-rata Lama Sekolah (ID 415, 2026)",
+    "Umur Harapan Hidup LF SP2020 (ID 2206, 2026)",
+    "Prevalensi Balita Stunting (FSVA ID 12, 2026)",
+    "RT Tanpa Akses Air Bersih (FSVA ID 9, 2026)",
+    "Prevalence of Undernourishment (ID 7) &amp; TopoJSON 514 Kab/Kota",
+    "Kemiskinan Ambang UMIC $8,30/hari (2021 PPP)",
+    "Kemiskinan Ambang LMIC $4,20/hari (2021 PPP)",
+    "Kemiskinan Ekstrem $3,00/hari (2021 PPP)",
+    "Persentase Kemiskinan Garis Nasional (%)"
+  ),
+  Tautan = c(
+    '<a class="src-link" href="https://www.bps.go.id/id/statistics-table/2/NjIxIzI=/table.html" target="_blank" rel="noopener">Tabel BPS ID 621 ↗</a>',
+    '<a class="src-link" href="https://www.bps.go.id/id/statistics-table/2/NDE1IzI=/table.html" target="_blank" rel="noopener">Tabel BPS ID 415 ↗</a>',
+    '<a class="src-link" href="https://www.bps.go.id/id/statistics-table/2/MjIwNiMy/table.html" target="_blank" rel="noopener">Tabel BPS ID 2206 ↗</a>',
+    '<a class="src-link" href="https://fsva.badanpangan.go.id/peta" target="_blank" rel="noopener">Peta FSVA ID 12 ↗</a>',
+    '<a class="src-link" href="https://fsva.badanpangan.go.id/peta" target="_blank" rel="noopener">Peta FSVA ID 9 ↗</a>',
+    '<a class="src-link" href="https://fsva.badanpangan.go.id/peta" target="_blank" rel="noopener">Peta FSVA ID 7 ↗</a>',
+    '<a class="src-link" href="https://data.worldbank.org/indicator/SI.POV.UMIC" target="_blank" rel="noopener">SI.POV.UMIC ↗</a>',
+    '<a class="src-link" href="https://data.worldbank.org/indicator/SI.POV.LMIC" target="_blank" rel="noopener">SI.POV.LMIC ↗</a>',
+    '<a class="src-link" href="https://data.worldbank.org/indicator/SI.POV.DDAY" target="_blank" rel="noopener">SI.POV.DDAY ↗</a>',
+    '<a class="src-link" href="https://data.worldbank.org/indicator/SI.POV.NAHC" target="_blank" rel="noopener">SI.POV.NAHC ↗</a>'
+  ),
+  Skrip = c(
+    "<code>fetch_bps_2026.py</code>",
+    "<code>fetch_bps_2026.py</code>",
+    "<code>fetch_bps_2026.py</code>",
+    "<code>prepare_dataset.py</code>",
+    "<code>prepare_dataset.py</code>",
+    "<code>prepare_dataset.py</code>",
+    "<code>fetch_worldbank_global.py</code>",
+    "<code>fetch_worldbank_global.py</code>",
+    "<code>fetch_worldbank_global.py</code>",
+    "<code>fetch_worldbank_global.py</code>"
+  ),
+  stringsAsFactors = FALSE
+)
+
+paper_table(
+  src_tbl,
+  caption = "Tabel 0. Tautan Langsung Sumber Data Resmi, ID Indikator, dan Skrip Pra-R",
+  col_names = c("Instansi", "Variabel", "Nama Indikator Resmi", "Tautan Langsung", "Skrip Pra-R"),
+  align = c("c", "l", "l", "c", "l"),
+  note = "Seluruh skrip pengambil data berada di folder <code>scripts/</code>. Data World Bank diambil secara terprogram lewat endpoint JSON <code>https://api.worldbank.org/v2/country/{ISO}/indicator/{KODE}?format=json&amp;date=2015:2026</code>."
+)
+```
+
+## BAB I. Latar Belakang dan Konteks Global
+
+### 1.1 Urgensi Pengentasan Kemiskinan Menuju Agenda 2030 (SDG 1) dan Indonesia Emas 2045
+
+Memasuki empat tahun terakhir sebelum tenggat Agenda Pembangunan Berkelanjutan 2030 (*Sustainable Development Goals*), laporan *The Sustainable Development Goals Report 2026* mencatat bahwa pencapaian SDG 1 (*No Poverty*) masih terhambat oleh perlambatan ekonomi global, gejolak harga pangan dan energi, serta ruang fiskal negara berkembang yang terbatas. Di tingkat nasional, Peraturan Presiden Nomor 12 Tahun 2025 tentang RPJMN 2025-2029, sebagai tahap awal RPJPN 2025-2045 menuju Visi Indonesia Emas 2045, menetapkan sasaran penghapusan kemiskinan ekstrem menuju 0% pada 2026 dan penurunan kemiskinan umum ke kisaran 4,5% sampai 5,0% pada 2029.
+
+Angka kemiskinan moneter nasional BPS tercatat sebesar `r fmt_num(wb_idn$pov_national, 2)`% (`r wb_idn$year_national`). Meski demikian, laporan World Bank (*Indonesia Poverty Assessment: Pathways Towards Economic Security*, 2023) menemukan bahwa lebih dari sepertiga penduduk Indonesia berada di kelompok rentan (*near-poor* atau *economically insecure*) yang mudah kembali jatuh miskin saat menghadapi kenaikan harga pangan, biaya pengobatan berat, atau bencana iklim. Kerentanan ini terlihat jelas ketika diukur memakai ambang global World Bank (2021 PPP) untuk negara berpendapatan menengah-atas (*Upper-Middle Income Country*, \$8,30 per hari). Karena itu, SDG 1 Target 1.1 (penghapusan kemiskinan ekstrem) dan Target 1.2 (pengurangan kemiskinan dalam berbagai dimensinya) memerlukan pemodelan dan pemetaan kemiskinan multidimensi hingga tingkat kabupaten/kota. Pemetaan tersebut sejalan dengan integrasi Data Tunggal Sosial Ekonomi Nasional (DTSEN) untuk mengurangi *exclusion error* (warga miskin yang terlewat dari bantuan) dan *inclusion error* (penerima bantuan yang sebenarnya sudah mampu).
+
+### 1.2 Posisi Indonesia pada Standar Global (World Bank, 2021 PPP)
+
+```{r bab1-global-bar}
+wb_bar <- wb_latest %>%
+  filter(!is.na(pov_830_umic)) %>%
+  mutate(
+    kelompok_warna = case_when(
+      iso3 == "IDN" ~ "Indonesia",
+      iso3 %in% c("WLD", "EAS") ~ "Benchmark Global/Regional",
+      TRUE ~ "Negara Pembanding"
+    ),
+    country_lbl = paste0(country, " (", year_umic, ")")
+  ) %>%
+  arrange(pov_830_umic)
+wb_bar$country_lbl <- factor(wb_bar$country_lbl, levels = wb_bar$country_lbl)
+
+p_wb_bar <- plot_ly(
+  data = wb_bar, x = ~pov_830_umic, y = ~country_lbl,
+  type = "bar", orientation = "h", color = ~kelompok_warna,
+  colors = c("Indonesia" = PAL_CORAL, "Benchmark Global/Regional" = PAL_BLUE, "Negara Pembanding" = "#94A3B8"),
+  text = ~paste0(fmt_num(pov_830_umic, 1), "%"), textposition = "outside", height = 420,
+  hovertemplate = "<b>%{y}</b><br>Di bawah $8,30/hari (UMIC): %{x:.2f}%<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "Persentase Penduduk (%)", range = c(0, max(wb_bar$pov_830_umic) * 1.15), gridcolor = "#EEF2F7"),
+    yaxis = list(title = ""),
+    legend = list(orientation = "h", y = -0.18),
+    margin = list(l = 10, r = 36, t = 20, b = 58),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+viz_card(
+  p_wb_bar,
+  title = "Proporsi Penduduk di Bawah Ambang UMIC ($8,30/hari, 2021 PPP)",
+  subtitle = "Perbandingan posisi Indonesia terhadap rata-rata Dunia, Asia Timur–Pasifik, dan negara pembanding.",
+  tag = "KONTEKS GLOBAL · WORLD BANK"
+)
+```
+
+Pada ambang \$8,30 per hari (2021 PPP), sebesar `r fmt_num(wb_idn$pov_830_umic, 2)`% penduduk Indonesia (`r wb_idn$year_umic`) berada di bawah standar kelas menengah-atas global. Angka ini jauh di atas rata-rata Dunia (`r fmt_num(wb_wld$pov_830_umic, 2)`%) dan mencapai `r fmt_num(wb_idn$pov_830_umic / wb_eas$pov_830_umic, 2)` kali rata-rata Asia Timur dan Pasifik (`r fmt_num(wb_eas$pov_830_umic, 2)`%). Dibandingkan sesama negara UMIC dan ASEAN, proporsi Indonesia juga masih jauh lebih tinggi daripada Malaysia (`r fmt_num(wb_mys$pov_830_umic, 2)`%), Thailand (`r fmt_num(wb_tha$pov_830_umic, 2)`%), China (`r fmt_num(wb_chn$pov_830_umic, 2)`%), dan Vietnam (`r fmt_num(wb_vnm$pov_830_umic, 2)`%).
+
+Jika diperluas ke seluruh `r wb_n_countries` negara di dunia yang memiliki data resmi World Bank (2021 PPP), posisi Indonesia berada pada peringkat ke-`r wb_idn_rank` tertinggi secara global. Proporsi penduduk Indonesia di bawah ambang \$8,30 per hari lebih tinggi dibandingkan `r wb_n_lower_than_idn` negara lainnya (`r fmt_num(wb_pct_lower_than_idn, 1)`% dari seluruh negara dunia). Posisi di sepertiga teratas beban kemiskinan global ini menunjukkan urgensi langsung pemodelan regresi multidimensi hingga tingkat kabupaten/kota agar kebijakan pengentasan kemiskinan dapat diarahkan tepat pada akar persoalannya.
+
+```{r bab1-global-all-countries}
+wb_all_plot <- wb_all %>%
+  mutate(
+    status_idn = case_when(
+      iso3 == "IDN" ~ "Indonesia",
+      pov_830_umic > wb_idn_all$pov_830_umic[1] ~ "Lebih Tinggi dari Indonesia",
+      TRUE ~ "Lebih Rendah dari Indonesia"
+    )
+  )
+
+p_wb_all <- plot_ly(
+  data = wb_all_plot,
+  x = ~rank_umic,
+  y = ~pov_830_umic,
+  type = "bar",
+  color = ~status_idn,
+  colors = c(
+    "Indonesia" = PAL_CORAL,
+    "Lebih Tinggi dari Indonesia" = "#1E3A8A",
+    "Lebih Rendah dari Indonesia" = "#93C5FD"
+  ),
+  text = ~paste0(
+    "<b>#", rank_umic, " ", country, "</b> (", year_umic, ")<br>",
+    "Kawasan: ", region, "<br>",
+    "Kelompok: ", income_level, "<br>",
+    "Di bawah $8,30/hari: ", fmt_num(pov_830_umic, 2), "%"
+  ),
+  hoverinfo = "text",
+  height = 440
+) %>%
+  add_segments(
+    x = 1, xend = wb_n_countries, y = wb_wld$pov_830_umic[1], yend = wb_wld$pov_830_umic[1],
+    inherit = FALSE, line = list(dash = "dash", color = PAL_NAVY, width = 1.6),
+    name = paste0("Rata-rata Dunia (", fmt_num(wb_wld$pov_830_umic[1], 1), "%)"),
+    hoverinfo = "none"
+  ) %>%
+  add_segments(
+    x = 1, xend = wb_n_countries, y = wb_eas$pov_830_umic[1], yend = wb_eas$pov_830_umic[1],
+    inherit = FALSE, line = list(dash = "dot", color = PAL_TEAL, width = 1.6),
+    name = paste0("Asia Timur & Pasifik (", fmt_num(wb_eas$pov_830_umic[1], 1), "%)"),
+    hoverinfo = "none"
+  ) %>%
+  layout(
+    barmode = "overlay",
+    bargap = 0.08,
+    xaxis = list(
+      title = paste0("Peringkat Global (1 = Tertinggi hingga ", wb_n_countries, " = Terendah)"),
+      gridcolor = "#EEF2F7"
+    ),
+    yaxis = list(title = "Penduduk di Bawah $8,30/hari (%)", range = c(0, 105), gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.22),
+    annotations = list(
+      list(
+        x = wb_idn_rank,
+        y = wb_idn_all$pov_830_umic[1],
+        text = paste0("<b>Indonesia: ", fmt_num(wb_idn_all$pov_830_umic[1], 1), "%</b><br>Peringkat #", wb_idn_rank, " / ", wb_n_countries, " negara"),
+        showarrow = TRUE,
+        arrowhead = 2,
+        ax = 55,
+        ay = -42,
+        bgcolor = "#FEF2F2",
+        bordercolor = PAL_CORAL,
+        borderwidth = 1.5,
+        font = list(size = 11.5, color = "#991B1B")
+      )
+    ),
+    margin = list(t = 24, b = 78, l = 60, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+viz_card(
+  p_wb_all,
+  title = paste0("Posisi Indonesia di Antara Seluruh ", wb_n_countries, " Negara di Dunia (Ambang $8,30/hari, 2021 PPP)"),
+  subtitle = paste0("Setiap batang mewakili satu negara (arahkan kursor untuk melihat nama negara). Indonesia berada di peringkat #", wb_idn_rank, " tertinggi (melampaui ", fmt_num(wb_pct_lower_than_idn, 1), "% negara dunia)."),
+  tag = "PERINGKAT GLOBAL · SELURUH NEGARA"
+)
+```
+
+```{r bab1-global-all-table}
+dt_styled(
+  wb_all %>%
+    select(rank_umic, country, region, income_level, year_umic, pov_830_umic, pov_420_lmic, pov_300_extreme, pov_national),
+  colnames_id = c("#", "Negara", "Kawasan", "Pendapatan", "Thn", "$8,30 UMIC", "$4,20 LMIC", "$3,00 Ekstrem", "Nasional"),
+  page_len = 10,
+  col_filter = "top",
+  tag = "DATA GLOBAL · 162 NEGARA",
+  caption = paste0("Tabel 1A. Peringkat Kemiskinan Global Seluruh ", wb_n_countries, " Negara (World Bank, 2021 PPP)"),
+  note = "Seluruh nilai dalam persen (%). Ketik 'Indonesia' pada kolom pencarian untuk melihat posisi Indonesia secara langsung (ditandai warna merah lembut).",
+  highlight_col = "country",
+  highlight_val = "Indonesia"
+)
+```
+
+```{r bab1-global-table}
+wb_tbl_show <- wb_latest %>%
+  mutate(
+    country = ifelse(iso3 == "IDN", paste0("<strong>", country, "</strong>"), country),
+    pov_830_umic    = ifelse(is.na(pov_830_umic), "—", paste0(fmt_num(pov_830_umic, 2), "%")),
+    pov_420_lmic    = ifelse(is.na(pov_420_lmic), "—", paste0(fmt_num(pov_420_lmic, 2), "%")),
+    pov_300_extreme = ifelse(is.na(pov_300_extreme), "—", paste0(fmt_num(pov_300_extreme, 2), "%")),
+    pov_national    = ifelse(is.na(pov_national), "—", paste0(fmt_num(pov_national, 2), "%"))
+  ) %>%
+  select(country, group, year_umic, pov_830_umic, pov_420_lmic, pov_300_extreme, pov_national)
+
+paper_table(
+  wb_tbl_show,
+  caption = "Tabel 1. Perbandingan Tingkat Kemiskinan Lintas Negara Berdasarkan Ambang World Bank (2021 PPP) dan Garis Nasional",
+  col_names = c("Negara / Kawasan", "Kelompok", "Tahun", "$8,30 UMIC", "$4,20 LMIC", "$3,00 Ekstrem", "Garis Nasional"),
+  align = c("l", "l", "c", "r", "r", "r", "r"),
+  note = "Sumber: World Bank Open Data API (SI.POV.UMIC, SI.POV.LMIC, SI.POV.DDAY, SI.POV.NAHC). Baris berwarna menandai posisi Indonesia.",
+  highlight_row = which(wb_latest$iso3 == "IDN")
+)
+```
+
+### 1.3 Tren Kemiskinan Global Tahun 2015-2025
+
+```{r bab1-global-trend}
+wb_tr <- wb_panel %>%
+  filter(iso3 %in% c("IDN", "WLD", "EAS", "THA", "PHL", "BRA"), !is.na(pov_830_umic))
+idn_start <- wb_tr %>% filter(iso3 == "IDN") %>% arrange(year) %>% slice(1)
+idn_end   <- wb_tr %>% filter(iso3 == "IDN") %>% arrange(desc(year)) %>% slice(1)
+
+p_wb_tr <- plot_ly(
+  data = wb_tr, x = ~year, y = ~pov_830_umic, color = ~country,
+  colors = c("Indonesia" = PAL_CORAL, "World" = PAL_NAVY, "East Asia & Pacific" = PAL_BLUE,
+             "Philippines" = PAL_AMBER, "Brazil" = "#64748B", "Thailand" = PAL_SKY),
+  type = "scatter", mode = "lines+markers", line = list(width = 2.6), marker = list(size = 6.5), height = 390,
+  hovertemplate = "<b>%{fullData.name}</b><br>Tahun %{x}: %{y:.2f}%<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "Tahun", dtick = 2, gridcolor = "#EEF2F7"),
+    yaxis = list(title = "Persentase Penduduk (%)", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.2),
+    margin = list(t = 20, b = 64, l = 55, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+viz_card(
+  p_wb_tr,
+  title = "Tren Kemiskinan Ambang $8,30/hari (2021 PPP), 2015–2025",
+  subtitle = "Lintasan penurunan kemiskinan satu dekade terakhir pada Indonesia vs benchmark global dan regional.",
+  tag = "TREN DEKADE · 2015–2025"
+)
+```
+
+Dalam satu dekade (`r idn_start$year` sampai `r idn_end$year`), proporsi penduduk Indonesia di bawah ambang \$8,30 per hari turun dari `r fmt_num(idn_start$pov_830_umic, 1)`% menjadi `r fmt_num(idn_end$pov_830_umic, 1)`% (turun `r fmt_num(idn_start$pov_830_umic - idn_end$pov_830_umic, 1)` pp). Selisih besar antara garis kemiskinan nasional (`r fmt_num(wb_idn$pov_national, 1)`%) dan ambang UMIC (`r fmt_num(wb_idn$pov_830_umic, 1)`%) menunjukkan betapa luasnya lapisan penduduk rentan (*near-poor*), sehingga pemetaan deprivasi multidimensi perlu diturunkan sampai ke level 514 kabupaten/kota.
+
+### 1.4 Rumusan Masalah dan Tujuan Penelitian
+
+Penelitian ini merumuskan empat pertanyaan utama:
+
+1. Bagaimana posisi kemiskinan Indonesia pada standar global World Bank (2021 PPP), serta bagaimana pemetaan wilayah dan hubungan lima indikator multidimensi (`rls`, `uhh`, `stunting`, `tanpa_air_bersih`, `pou`) terhadap Persentase Penduduk Miskin (`p0_miskin`) di `r nrow(df)` kabupaten/kota tahun 2026?
+2. Bagaimana hasil *hyperparameter tuning* dan perbandingan performa prediksi Support Vector Regression (SVR), Shallow Neural Network (NN), dan Deep Neural Network (DNN) terhadap baseline OLS dan rata-rata latih dalam skema validasi silang berstrata tanpa kebocoran data?
+3. Dimensi deprivasi mana yang paling besar pengaruhnya terhadap akurasi prediksi `p0_miskin` menurut *Permutation Feature Importance* ($\Delta\text{RMSE}$)?
+4. Kabupaten/kota mana saja yang menjadi anomali positif (aktual jauh di atas prediksi) dan anomali negatif (aktual jauh di bawah prediksi) pada peta residual, serta bagaimana implikasinya bagi penargetan kebijakan?
+
+Tujuan penelitian ini adalah:
+
+1. Memetakan posisi kerentanan ekonomi Indonesia dalam konteks global dan memeriksa bentuk hubungan non-linear lima indikator multidimensi terhadap `p0_miskin` di 514 kabupaten/kota tahun 2026.
+2. Membangun, menyetel hyperparameter, dan membandingkan daya generalisasi SVR, Shallow NN, dan Deep NN terhadap baseline linear dan *null model* untuk menentukan model prediktif terbaik secara objektif.
+3. Memeringkat faktor penentu utama kemiskinan multidimensi sebagai dasar penentuan prioritas intervensi di sektor pendidikan, kesehatan, dan standar hidup.
+4. Menyusun peta choropleth multi-layer, daftar wilayah anomali prioritas, dan simulator skenario *What-If* yang dapat dipakai sebagai bahan pengambilan keputusan berbasis bukti.
+
+### 1.5 Manfaat, Signifikansi, dan Ruang Lingkup Penelitian
+
+Hasil penelitian ini memberi manfaat praktis bagi beberapa kelompok pemangku kepentingan di Indonesia. Bagi pemerintah pusat (Kementerian PPN/Bappenas, Kemensos, Kemenkes, dan Bapanas), peringkat kontribusi indikator ($\Delta\text{RMSE}$) dan peta residual 514 kabupaten/kota menunjukkan bahwa kebijakan pengentasan kemiskinan tidak bisa disamaratakan antarwilayah. Informasi ini dapat dipakai untuk mempertajam alokasi APBN/DAK dan melengkapi ekosistem Data Tunggal Sosial Ekonomi Nasional (DTSEN) agar risiko *exclusion error* dan *inclusion error* berkurang.
+
+Bagi pemerintah daerah dan Bappeda di 514 kabupaten/kota, peta interaktif dan simulator *What-If* berfungsi sebagai alat diagnosis awal. Pemerintah daerah dapat melihat apakah tingginya kemiskinan di wilayahnya lebih banyak berkaitan dengan ketertinggalan layanan dasar (kesehatan, gizi *stunting*, lama sekolah, air bersih, dan pangan) atau dipengaruhi hambatan eksternal seperti keterisolasian geografis dan biaya logistik.
+
+Bagi masyarakat luas, khususnya kelompok rentan (*near-poor*), temuan ini mendorong fokus kebijakan yang lebih kuat pada perbaikan modal manusia (*human capital*), yaitu layanan kesehatan ibu dan anak, pencegahan *stunting*, akses pendidikan menengah, dan penyediaan air bersih. Perbaikan pada akar deprivasi tersebut membantu keluarga rentan bertahan dari guncangan ekonomi dan keluar dari kemiskinan dalam jangka panjang. Sementara bagi kalangan akademik dan praktisi data mining, dokumen ini menyediakan alur kerja yang dapat dijalankan ulang sepenuhnya (*reproducible*), bebas *data leakage*, dan membandingkan kinerja metode berbasis *kernel margin* (SVR) dengan jaringan saraf tiruan (Shallow NN dan Deep NN) pada data resmi Indonesia tahun 2026.
+
+Ruang lingkup penelitian ini mencakup seluruh `r nrow(df)` kabupaten/kota di Indonesia dengan data *cross-sectional* tahun 2026 dari BPS Pusat dan FSVA Bapanas, dilengkapi konteks pembanding lintas negara World Bank periode 2015 sampai 2025 (2021 PPP). Analisis dibatasi pada satu variabel target (`p0_miskin`) dan lima prediktor multidimensi non-moneter (`rls`, `uhh`, `stunting`, `tanpa_air_bersih`, dan `pou`), dengan perbandingan metode mencakup SVR, Shallow NN, Deep NN, regresi linear OLS, dan baseline rata-rata latih.
+
+## BAB II. Landasan Teori dan Konsep Metode
+
+### 2.1 Kemiskinan Multidimensi (Alkire dan Foster serta Global MPI)
+
+Alkire dan Foster (2011) merumuskan pendekatan *dual-cutoff counting* untuk mengukur deprivasi yang terjadi bersamaan pada $d$ indikator. Untuk unit $i$ pada indikator $j \in \{1, \dots, d\}$ dengan ambang deprivasi $z_j$ dan bobot $w_j$ ($\sum w_j = 1$), skor deprivasi terboboti adalah $c_i = \sum_{j=1}^{d} w_j \cdot \mathbb{I}(x_{ij} < z_j)$, dan indeks kemiskinan disesuaikan ditulis sebagai $M_0 = H \times A$ (insiden dikali intensitas). Alkire dan Santos (2014) mengoperasionalkan kerangka ini menjadi Global MPI dalam tiga dimensi: pendidikan (`rls`), kesehatan (`uhh` dan `stunting`), serta standar hidup (`tanpa_air_bersih` dan `pou` sebagai indikator kecukupan pangan SDG 2.1.1 pengganti indikator listrik yang tidak lagi digunakan Bapanas sejak FSVA 2025/2026).
+
+### 2.2 Konsep Runtut SVR, Shallow Neural Network, dan Deep Neural Network
+
+<div class="theory-card">
+<div class="theory-card-title">A. Support Vector Regression (SVR; Drucker dkk., 1996)</div>
+<p style="font-size:0.93rem;">SVR mencari fungsi paling rata $f(\mathbf{x}) = \mathbf{w}^\top\phi(\mathbf{x}) + b$ dengan <em>$\varepsilon$-insensitive loss</em> $L_\varepsilon(y, f(\mathbf{x})) = \max(0, |y - f(\mathbf{x})| - \varepsilon)$ sehingga deviasi di dalam tabung $\pm\varepsilon$ tidak dikenai penalti.</p>
+$$\min_{\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\xi}^*} \frac{1}{2}\|\mathbf{w}\|^2 + C \sum_{i=1}^{n} (\xi_i + \xi_i^*)$$
+<p style="font-size:0.91rem; margin-bottom:6px;">Bentuk dual memanfaatkan <em>kernel trick</em> $f(\mathbf{x}) = \sum (\alpha_i - \alpha_i^*) K(\mathbf{x}_i, \mathbf{x}) + b$:</p>
+<ul style="font-size:0.9rem; margin-bottom:0;">
+<li><strong>Linear (<code>vanilladot</code>):</strong> $K(\mathbf{x}_i,\mathbf{x}_j) = \mathbf{x}_i^\top \mathbf{x}_j$</li>
+<li><strong>RBF (<code>rbfdot</code>):</strong> $K(\mathbf{x}_i,\mathbf{x}_j) = \exp(-\sigma \|\mathbf{x}_i - \mathbf{x}_j\|^2)$</li>
+<li><strong>Hyperparameter:</strong> $C$ (penalti pelanggaran margin), $\varepsilon$ (lebar tabung toleransi), dan $\sigma$ (lebar lokalitas kernel RBF).</li>
+</ul>
+</div>
+
+<div class="theory-card teal">
+<div class="theory-card-title">B. Shallow Neural Network / MLP Regresi (<code>nnet</code>)</div>
+<p style="font-size:0.93rem;">Jaringan <em>feed-forward single-hidden-layer</em> memetakan $p=5$ fitur terstandarisasi ke $H$ (<code>size</code>) neuron tersembunyi beraktivasi sigmoid $g(z)=1/(1+e^{-z})$, lalu ke keluaran linier (<code>linout = TRUE</code>):</p>
+$$\hat{y}_i = w_0^{(2)} + \sum_{h=1}^{H} w_h^{(2)}\, g\!\left(w_{h0}^{(1)} + \sum_{j=1}^{p} w_{hj}^{(1)} x_{ij}\right)$$
+<p style="font-size:0.91rem; margin-bottom:6px;">Pelatihan meminimalkan <em>penalized squared error</em> (regularisasi $L_2$) dengan optimasi <em>quasi-Newton</em> BFGS:</p>
+$$\mathcal{L}(\mathbf{W}) = \sum_{i=1}^{n}(y_i - \hat{y}_i)^2 + \lambda \sum_m W_m^2$$
+<ul style="font-size:0.9rem; margin-bottom:0;">
+<li><strong>Hyperparameter:</strong> <code>size</code> ($H$, kapasitas non-linear) dan <code>decay</code> ($\lambda$, penalti $L_2$).</li>
+<li><strong>Stabilisasi:</strong> Target diskalakan ke $[0,1]$ pada train + <em>5-seed ensemble averaging</em>.</li>
+</ul>
+</div>
+
+<div class="theory-card amber">
+<div class="theory-card-title">C. Deep Neural Network / DNN Multi-Hidden-Layer (Backpropagation &amp; Adam; Kingma &amp; Ba, 2014)</div>
+<p style="font-size:0.93rem; margin-bottom:0;">Sebagai perluasan dari <em>Shallow NN</em> (1 <em>hidden layer</em>), <strong>Deep NN</strong> menyusun $L \ge 2$ lapisan tersembunyi beraktivasi $\tanh$ ($Z^{(l)} = A^{(l-1)}W^{(l)} + b^{(l)}$, $A^{(l)} = \tanh(Z^{(l)})$) dengan inisialisasi bobot Xavier, penalti regulasi $L_2$ ($\mathcal{J} = \frac{1}{n}\sum(\hat{y}_i - y_i)^2 + \lambda\sum_l \|W^{(l)}\|_F^2$), dan pembaruan parameter melalui <em>full-batch Adam optimizer</em> ($\text{lr}=0{,}01$). Jumlah parameter jaringan dikontrol dan dievaluasi lewat 5-Fold CV (arsitektur <code>5–8–4–1</code> vs <code>5–8–4–2–1</code>) untuk menguji apakah penambahan kedalaman meningkatkan generalisasi dibanding jaringan dangkal dan SVR.</p>
+</div>
+
+### 2.3 Baseline OLS, Metrik Evaluasi, dan Sintesis Empiris
+
+Baseline Ordinary Least Squares (OLS) ($\hat{y}_i = \beta_0 + \sum_{j=1}^5 \beta_j x_{ij}$) dipakai untuk menguji apakah model non-linear (SVR dan NN) benar-benar memberi peningkatan akurasi dibandingkan hubungan linear. Kinerja model diukur menggunakan $\text{RMSE}$, $\text{MAE}$, $R^2$, dan $\text{MAPE}$, multikolinearitas diperiksa melalui $\text{VIF}_j = 1/(1-R_j^2)$, dan pengaruh fitur diukur lewat *Permutation Feature Importance* (50 permutasi). Penelitian empiris di Indonesia, antara lain Alfia dkk. (2025) di *IJADIS* dan studi CoSciTech (2026), juga melaporkan bahwa ANN dan SVR cenderung lebih akurat daripada model linear untuk memprediksi tingkat kemiskinan daerah.
+
+## BAB III. Data dan Metodologi Penelitian
+
+### 3.1 Kualitas Data, Harmonisasi Wilayah, dan Validasi Silang
+
+Dataset mencakup seluruh `r nrow(df)` kabupaten/kota di Indonesia tahun 2026 (`r sum(df$tipe == "Kabupaten")` kabupaten dan `r sum(df$tipe == "Kota")` kota) dengan 0 *missing values* dan 0 duplikasi. Data ini menggabungkan tabel resmi BPS Pusat 2026 (`p0_miskin` ID 621, `rls` ID 415, `uhh` ID 2206) dan FSVA Bapanas 2026 (`stunting` ID 12, `tanpa_air_bersih` ID 9, `pou` ID 7). Setelah menyelaraskan 17 perbedaan penamaan dan pemekaran wilayah, validasi silang antara `p0_miskin` (BPS) dan `fsva_miskin` (FSVA) menghasilkan korelasi *r* = `r ifelse(is.na(cross_val_r), "[data tidak tersedia]", fmt_num(cross_val_r, 4))`.
+
+```{r bab3-quality-audit}
+# Bukti Pemeriksaan Kualitas Data Eksplisit (Tahap C.2):
+# 1) Kelengkapan & duplikasi kode/nama 514 kabupaten/kota
+n_obs          <- nrow(df)
+n_missing_all  <- sum(is.na(df[, c(target, features)]))
+dup_kode_bps   <- sum(duplicated(df$kode_bps))
+dup_kode_fsva  <- sum(duplicated(df$kode_fsva))
+dup_nama_wil   <- sum(duplicated(paste(df$provinsi, df$kab_kota, sep = " — ")))
+
+# 2) Validasi rentang nilai logis
+pct_vars       <- c("p0_miskin", "stunting", "tanpa_air_bersih", "pou")
+out_pct_range  <- sum(sapply(df[, pct_vars], function(v) sum(v < 0 | v > 100)))
+out_rls_range  <- sum(df$rls <= 0 | df$rls > 20)
+out_uhh_range  <- sum(df$uhh < 40 | df$uhh > 90)
+
+# 3) Deteksi outlier empiris p0_miskin (aturan 1,5 × IQR)
+q1_p0 <- quantile(df$p0_miskin, 0.25)
+q3_p0 <- quantile(df$p0_miskin, 0.75)
+iqr_hi_p0 <- q3_p0 + 1.5 * (q3_p0 - q1_p0)
+n_outlier_p0 <- sum(df$p0_miskin > iqr_hi_p0)
+
+audit_tbl <- data.frame(
+  Pemeriksaan = c(
+    "Jumlah unit observasi (kabupaten/kota)",
+    "Missing values pada target & 5 fitur",
+    "Duplikasi kode wilayah BPS (kode_bps)",
+    "Duplikasi kode peta FSVA (kode_fsva)",
+    "Duplikasi pasangan Provinsi + Kab/Kota",
+    "Nilai di luar rentang logis [0%, 100%] (p0, stunting, air, pou)",
+    "Nilai di luar rentang logis rls (0–20 th) & uhh (40–100 th)",
+    paste0("Outlier atas empiris p0_miskin (> ", fmt_num(iqr_hi_p0, 2), "%, aturan 1,5×IQR)")
+  ),
+  Hasil = c(
+    paste0(n_obs, " / 514"),
+    as.character(n_missing_all),
+    as.character(dup_kode_bps),
+    as.character(dup_kode_fsva),
+    as.character(dup_nama_wil),
+    as.character(out_pct_range),
+    as.character(out_rls_range + out_uhh_range),
+    paste0(n_outlier_p0, " wilayah (Papua & NTT)")
+  ),
+  Status = c(
+    ifelse(n_obs == 514, "Lolos — Cakupan Nasional Penuh", "Periksa"),
+    ifelse(n_missing_all == 0, "Lolos — 0 Missing", "Periksa"),
+    ifelse(dup_kode_bps == 0, "Lolos — Unik", "Periksa"),
+    ifelse(dup_kode_fsva == 0, "Lolos — Unik", "Periksa"),
+    ifelse(dup_nama_wil == 0, "Lolos — Unik", "Periksa"),
+    ifelse(out_pct_range == 0, "Lolos — Semua dalam [0%, 100%]", "Periksa"),
+    ifelse(out_rls_range + out_uhh_range == 0, "Lolos — Rentang Wajar", "Periksa"),
+    "Dipertahankan — Kondisi Empiris Nyata (Bukan Galat Entri)"
+  ),
+  stringsAsFactors = FALSE
+)
+
+paper_table(
+  audit_tbl,
+  caption = "Tabel 1B. Ringkasan Audit Kualitas Data, Duplikasi Wilayah, dan Validasi Rentang Logis (Tahap C.2)",
+  align = c("l", "r", "l"),
+  note = "Outlier atas pada wilayah Papua dan Nusa Tenggara dipertahankan karena merepresentasikan disparitas struktural nyata dan menjadi fokus pemetaan anomali wilayah."
+)
+
+# 4) Deteksi pencilan lengkap (aturan 1,5 × IQR) pada seluruh 6 variabel inti (Tahap C.3)
+all_vars_iqr <- c(target, features)
+outlier_tbl <- do.call(rbind, lapply(all_vars_iqr, function(v) {
+  x <- df[[v]]
+  q1 <- as.numeric(quantile(x, 0.25))
+  q3 <- as.numeric(quantile(x, 0.75))
+  iqr_v <- q3 - q1
+  lo <- q1 - 1.5 * iqr_v
+  hi <- q3 + 1.5 * iqr_v
+  n_lo <- sum(x < lo)
+  n_hi <- sum(x > hi)
+  data.frame(
+    Variabel = paste0("<code>", v, "</code>"),
+    Batas_Bawah = fmt_num(lo, 2),
+    Batas_Atas = fmt_num(hi, 2),
+    Pencilan_Bawah = n_lo,
+    Pencilan_Atas = n_hi,
+    Total_Pencilan = n_lo + n_hi,
+    Keputusan = "Dipertahankan (kantong ekstrem riil)",
+    stringsAsFactors = FALSE
+  )
+}))
+colnames(outlier_tbl) <- c(
+  "Variabel", "Batas Bawah", "Batas Atas",
+  "Pencilan Bawah", "Pencilan Atas", "Total", "Keputusan Penanganan"
+)
+
+paper_table(
+  outlier_tbl,
+  caption = "Tabel 1C. Audit Pencilan Seluruh Enam Variabel Menggunakan Aturan 1,5 × IQR (Tahap C.3)",
+  align = c("l", "r", "r", "r", "r", "r", "l"),
+  note = "Seluruh pencilan dipertahankan karena bukan galat entri, melainkan kondisi deprivasi riil (tertinggi Intan Jaya 43,74% dan Supiori 42,38%). Dampak pencilan ditangani melalui fungsi kerugian epsilon-insensitive pada SVR dan pembagian data berstrata 6 kawasan."
+)
+```
+
+```{r bab3-desc-vif}
+desc_show <- desc_tbl %>%
+  mutate(
+    Variabel = paste0("<code>", Variabel, "</code>"),
+    Min = fmt_num(Min, 2), Q1 = fmt_num(Q1, 2), Median = fmt_num(Median, 2),
+    Mean = fmt_num(Mean, 2), Q3 = fmt_num(Q3, 2), Max = fmt_num(Max, 2),
+    SD = fmt_num(SD, 2), Skew = fmt_num(Skew, 2), r_Y = fmt_num(r_Y, 3),
+    VIF = ifelse(is.na(VIF), "—", fmt_num(VIF, 2))
+  )
+
+paper_table(
+  desc_show,
+  caption = "Tabel 2. Statistik Deskriptif, Korelasi Pearson terhadap Target, dan Audit Multikolinearitas (VIF) (N = 514, 2026)",
+  col_names = c("Kolom", "Indikator", "Min", "Q1", "Median", "Mean", "Q3", "Max", "SD", "Skew", "r(Y)", "VIF"),
+  align = c("l", "l", rep("r", 10)),
+  note = "Seluruh nilai VIF berada di bawah 2,6 (jauh di bawah ambang 5), menandakan kelima prediktor bebas multikolinearitas."
+)
+```
+
+Rata-rata `p0_miskin` adalah `r fmt_num(mean(df$p0_miskin), 2)`% dengan median `r fmt_num(median(df$p0_miskin), 2)`% dan *skewness* `r fmt_num(calc_skew(df$p0_miskin), 2)`. Nilainya membentang dari `r fmt_num(min(df$p0_miskin), 2)`% di `r top1_low_p0$kab_kota` sampai `r fmt_num(max(df$p0_miskin), 2)`% di `r top1_high_p0$kab_kota`.
+
+### 3.2 Heatmap Korelasi dan Eksplorasi Hubungan 5 Indikator terhadap P0
+
+```{r bab3-corr-and-box}
+corr_all <- cor(df[, c(target, features)])
+corr_long <- as.data.frame(as.table(corr_all)) %>% rename(Var1 = Var1, Var2 = Var2, Korelasi = Freq)
+
+p_heat <- plot_ly(
+  data = corr_long, x = ~Var1, y = ~Var2, z = ~Korelasi, type = "heatmap",
+  zmin = -1, zmax = 1, height = 460,
+  colorscale = list(
+    c(0.00, "#0A1F44"), c(0.10, "#163A70"), c(0.20, "#1E56A0"),
+    c(0.30, "#4B89DC"), c(0.40, "#9BC2F6"), c(0.50, "#F8FAFC"),
+    c(0.60, "#FDE6C4"), c(0.70, "#F9B96D"), c(0.80, "#EC7F46"),
+    c(0.90, "#D1493E"), c(1.00, "#991B1B")
+  ),
+  text = ~fmt_num(Korelasi, 2), texttemplate = "%{text}", textfont = list(size = 13),
+  hovertemplate = "<b>%{x} vs %{y}</b><br>Korelasi Pearson: %{z:.3f}<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "", tickfont = list(size = 12)),
+    yaxis = list(title = "", autorange = "reversed", tickfont = list(size = 12)),
+    margin = list(t = 18, b = 60, l = 130, r = 20),
+    paper_bgcolor = "#FFFFFF"
+  )
+
+p_box <- plot_ly(
+  data = df, y = ~reorder(kawasan, p0_miskin, FUN = median), x = ~p0_miskin,
+  color = ~tipe, colors = c("Kabupaten" = PAL_BLUE, "Kota" = PAL_SKY),
+  type = "box", height = 430,
+  hovertemplate = "<b>%{y}</b><br>P0: %{x:.2f}%<extra></extra>"
+) %>%
+  layout(
+    boxmode = "group",
+    xaxis = list(title = "Persentase Penduduk Miskin — P0 (%)", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "", tickfont = list(size = 12)),
+    legend = list(orientation = "h", y = -0.18),
+    margin = list(t = 18, b = 64, l = 120, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+tagList(
+  viz_card(
+    p_heat,
+    title = "Heatmap Korelasi Pearson (Target P0 & 5 Indikator Multidimensi)",
+    subtitle = "Biru tua menandakan korelasi negatif kuat; merah/oranye menandakan korelasi positif kuat.",
+    tag = "EKSPLORASI · KORELASI"
+  ),
+  viz_card(
+    p_box,
+    title = "Sebaran Kemiskinan P0 (%) Menurut Kawasan dan Tipe Wilayah",
+    subtitle = "Perbandingan distribusi Kabupaten vs Kota di seluruh 6 kawasan Indonesia tahun 2026.",
+    tag = "EKSPLORASI · DISTRIBUSI SPASIAL"
+  )
+)
+```
+
+Korelasi terkuat terhadap `p0_miskin` muncul pada `uhh` (*r* = `r fmt_num(r_with_y["uhh"], 3)`) dan `pou` (*r* = +`r fmt_num(r_with_y["pou"], 3)`). Dari sisi wilayah, kawasan `r kawasan_stat$kawasan[1]` mencatat rata-rata tertinggi (`r fmt_num(kawasan_stat$mean_p0[1], 2)`%), dan rata-rata kemiskinan di Kabupaten (`r fmt_num(mean(df$p0_miskin[df$tipe == "Kabupaten"]), 2)`%) hampir dua kali lipat dibandingkan Kota (`r fmt_num(mean(df$p0_miskin[df$tipe == "Kota"]), 2)`%).
+
+```{r bab3-scatter-all5}
+# Scatter plot lengkap seluruh 5 indikator X vs Y (interaktif)
+p_sc <- df %>%
+  select(kab_kota, provinsi, kawasan, p0_miskin, all_of(features)) %>%
+  pivot_longer(cols = all_of(features), names_to = "fitur", values_to = "nilai") %>%
+  mutate(fitur_lbl = recode(fitur, !!!feat_labels)) %>%
+  ggplot(aes(x = nilai, y = p0_miskin, color = kawasan,
+             text = paste0(kab_kota, " (", provinsi, ")<br>Nilai: ", round(nilai, 2), "<br>P0: ", p0_miskin, "%"))) +
+  geom_point(alpha = 0.65, size = 1.4) +
+  geom_smooth(aes(group = 1), method = "loess", se = FALSE, color = PAL_NAVY, linewidth = 0.9) +
+  facet_wrap(~fitur_lbl, scales = "free_x", ncol = 3) +
+  scale_color_manual(values = c("Maluku-Papua" = PAL_CORAL, "Nusa Tenggara" = PAL_AMBER,
+                                "Sulawesi" = "#6366F1", "Sumatera" = PAL_TEAL,
+                                "Jawa-Bali" = PAL_NAVY, "Kalimantan" = "#64748B")) +
+  labs(x = "Nilai Indikator", y = "P0 (%)", color = "Kawasan") +
+  theme(legend.position = "bottom", strip.text = element_text(face = "bold", size = 9.5, color = PAL_NAVY))
+
+viz_card(
+  ggplotly(p_sc, tooltip = "text", height = 520) %>%
+    layout(legend = list(orientation = "h", y = -0.14), margin = list(t = 52, b = 60)),
+  title = "Pola Non-Linear Seluruh 5 Indikator Multidimensi terhadap P0 (2026)",
+  subtitle = "Kurva LOESS (garis biru tua) menunjukkan kelengkungan hubungan antara masing-masing fitur dan tingkat kemiskinan.",
+  tag = "EKSPLORASI · POLA NON-LINEAR"
+)
+```
+
+Kelima panel *scatter* di atas memperlihatkan kurva LOESS yang melengkung, terutama pada wilayah dengan `uhh` rendah, `tanpa_air_bersih` di atas 60%, dan `pou` di atas 25%. Pola ini mendukung penggunaan model non-linear seperti SVR dan Neural Network.
+
+### 3.3 Diagram Alur Penelitian, Rancangan Split 80:20, Anti-Leakage, dan *Hyperparameter Tuning*
+
+Seluruh tahapan penelitian dijalankan secara berurutan mulai dari pengambilan data resmi hingga pemetaan wilayah dan simulasi skenario kebijakan. Justifikasi utama rancangan ini adalah pemisahan data uji sebelum prapengolahan serta pemusatan seluruh standarisasi di dalam *training fold* agar evaluasi generalisasi tidak bias oleh *data leakage*.
+
+```{r bab3-flowchart, echo=FALSE, results='asis'}
+cat('<div class="flow-card">
+<div class="viz-tag">METODOLOGI · ALUR PENELITIAN</div>
+<div class="viz-title">Diagram Alur Pemodelan dan Pemetaan Kemiskinan Multidimensi (514 Kab/Kota, 2026)</div>
+<div class="flow-grid">
+  <div class="flow-step"><span class="flow-num">TAHAP 1</span><div class="flow-step-title">Akuisisi &amp; Harmonisasi</div><div class="flow-step-desc">BPS 2026 (ID 621, 415, 2206), FSVA 2026 (ID 12, 9, 7 + TopoJSON), &amp; World Bank (2021 PPP).</div></div>
+  <div class="flow-step"><span class="flow-num">TAHAP 2</span><div class="flow-step-title">Audit Kualitas &amp; EDA</div><div class="flow-step-desc">Cek 0 missing, 0 duplikasi, validasi rentang [0,100], audit VIF (&lt;2,6), heatmap, &amp; LOESS.</div></div>
+  <div class="flow-step"><span class="flow-num">TAHAP 3</span><div class="flow-step-title">Split Berstrata 80:20</div><div class="flow-step-desc">Stratifikasi 6 kawasan (seed 42): 411 data latih &amp; 103 data uji independen.</div></div>
+  <div class="flow-step"><span class="flow-num">TAHAP 4</span><div class="flow-step-title">5-Fold CV &amp; Tuning</div><div class="flow-step-desc">Standarisasi per fold (anti-leakage): 60 SVR, 16 Shallow NN (5-seed), 8 Deep NN (3-seed).</div></div>
+  <div class="flow-step"><span class="flow-num">TAHAP 5</span><div class="flow-step-title">Evaluasi Test Set</div><div class="flow-step-desc">Uji 5 model (SVR, NN, DNN, OLS, Null) pada RMSE, MAE, R², MAPE, &amp; Permutation Importance.</div></div>
+  <div class="flow-step"><span class="flow-num">TAHAP 6</span><div class="flow-step-title">Pemetaan &amp; Simulasi</div><div class="flow-step-desc">Peta choropleth 3-layer 514 kab/kota, identifikasi anomali residual, &amp; Simulator What-If.</div></div>
+</div>
+</div>\n')
+```
+
+Dengan `set.seed(42)`, data dibagi berstrata menurut 6 kawasan menjadi `r nrow(train_df)` data latih (80%) dan `r nrow(test_df)` data uji (20%), seperti diringkas pada Tabel 3. Parameter standarisasi (`mean` dan `sd`) selalu dihitung hanya dari *training fold* di dalam 5-Fold Stratified CV agar tidak terjadi *data leakage*.
+
+```{r bab3-split-table}
+split_show <- split_summary %>%
+  transmute(
+    Kawasan = kawasan,
+    `n Latih` = `n_Train (80%)`,
+    `Rata-rata P0 Latih (%)` = fmt_num(`mean_p0_Train (80%)`, 2),
+    `n Uji` = `n_Test (20%)`,
+    `Rata-rata P0 Uji (%)` = fmt_num(`mean_p0_Test (20%)`, 2)
+  )
+
+paper_table(
+  split_show,
+  caption = "Tabel 3. Proporsi Stratifikasi 80:20 Data Latih dan Data Uji Menurut Kawasan (set.seed = 42)",
+  align = c("l", "r", "r", "r", "r")
+)
+```
+
+## BAB IV. Hasil dan Pembahasan
+
+### 4.1 Evaluasi *Hyperparameter Tuning*: SVR (60 Kombinasi), Shallow NN (16 Kombinasi), dan Deep NN (8 Kombinasi)
+
+Pada SVR (`r nrow(svr_grid)` kombinasi pada 5-Fold Stratified CV, *n* latih = `r nrow(train_df)`), konfigurasi terbaik dicapai oleh `r svr_label` dengan CV RMSE = `r fmt_num(best_svr_cfg$RMSE, 3)` dan CV R² = `r fmt_num(best_svr_cfg$R2, 3)`. Hasil ini menurunkan galat sebesar `r fmt_num(worst_svr_cfg$RMSE - best_svr_cfg$RMSE, 3)` pp dibandingkan kombinasi terlemah (`kernel` = `r worst_svr_cfg$kernel`, `C` = `r worst_svr_cfg$C`, `eps` = `r worst_svr_cfg$epsilon`, `sigma` = `r ifelse(is.na(worst_svr_cfg$sigma), "-", worst_svr_cfg$sigma)`). Pada Shallow NN (`r nrow(nn_grid)` kombinasi, *5-seed ensemble*), konfigurasi terbaik berada pada `size` = `r best_nn_cfg$size` dan `decay` = `r best_nn_cfg$decay` (CV RMSE = `r fmt_num(best_nn_cfg$RMSE, 3)`, CV R² = `r fmt_num(best_nn_cfg$R2, 3)`, dengan `r best_nn_cfg$Belum_Konvergen` fit belum konvergen), lebih rendah `r fmt_num(worst_nn_cfg$RMSE - best_nn_cfg$RMSE, 3)` pp dari kombinasi terlemah (`size` = `r worst_nn_cfg$size`, `decay` = `r worst_nn_cfg$decay`). Untuk Deep NN (`r nrow(dnn_grid)` kombinasi, *3-seed ensemble*, aktivasi `tanh` dan Adam), konfigurasi terbaik adalah `r best_dnn_cfg$arsitektur` dengan $\lambda$ = `r best_dnn_cfg$lambda` dan `epochs` = `r best_dnn_cfg$epochs` (CV RMSE = `r fmt_num(best_dnn_cfg$RMSE, 3)`, CV R² = `r fmt_num(best_dnn_cfg$R2, 3)`).
+
+```{r bab4-tuning-plots}
+svr_sens <- bind_rows(
+  svr_results %>% filter(kernel == "rbfdot") %>% group_by(C, sigma) %>%
+    summarise(min_RMSE = min(RMSE), .groups = "drop") %>% mutate(lbl = paste0("RBF σ=", sigma)),
+  svr_results %>% filter(kernel == "vanilladot") %>% group_by(C) %>%
+    summarise(min_RMSE = min(RMSE), .groups = "drop") %>% mutate(lbl = "Linear")
+)
+
+p_svr_tune <- plot_ly(
+  data = svr_sens, x = ~factor(C), y = ~min_RMSE, color = ~lbl,
+  colors = c("#0A1F44", "#1D4ED8", "#3B82F6", "#38BDF8", "#F59E0B"),
+  type = "scatter", mode = "lines+markers", line = list(width = 2.6, shape = "spline", smoothing = 0.6), marker = list(size = 8), height = 380,
+  hovertemplate = "<b>%{fullData.name}</b><br>C=%{x} · CV RMSE=%{y:.3f}<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "Parameter Cost (C)", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "5-Fold CV RMSE", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.2),
+    margin = list(t = 18, b = 68, l = 60, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+p_nn_tune <- plot_ly(
+  data = nn_results %>% mutate(decay_lbl = paste0("λ = ", decay)),
+  x = ~factor(size), y = ~RMSE, color = ~decay_lbl,
+  colors = c("#93C5FD", "#3B82F6", "#1D4ED8", "#0A1F44"),
+  type = "scatter", mode = "lines+markers", line = list(width = 2.6, shape = "spline", smoothing = 0.6), marker = list(size = 8), height = 380,
+  hovertemplate = "<b>%{fullData.name}</b><br>size=%{x} · CV RMSE=%{y:.3f}<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "Jumlah Hidden Units (size)", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "5-Fold CV RMSE", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.2),
+    margin = list(t = 18, b = 68, l = 60, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+tagList(
+  viz_card(
+    p_svr_tune,
+    title = "Sensitivitas Hyperparameter Tuning SVR (Cost C × Kernel / σ)",
+    subtitle = "Nilai 5-Fold CV RMSE terbaik untuk tiap kombinasi Cost dan lebar kernel RBF vs Linear.",
+    tag = "HYPERPARAMETER TUNING · SVR"
+  ),
+  viz_card(
+    p_nn_tune,
+    title = "Sensitivitas Hyperparameter Tuning Shallow NN (Hidden Units × Weight Decay λ)",
+    subtitle = "Pengaruh jumlah neuron tersembunyi dan regularisasi L2 pada rata-rata 5-seed ensemble.",
+    tag = "HYPERPARAMETER TUNING · SHALLOW NN"
+  )
+)
+```
+
+```{r bab4-tuning-tables}
+svr_top_show <- head(svr_results, 6) %>%
+  mutate(
+    `#` = row_number(),
+    kernel = ifelse(`#` == 1, paste0(kernel, '<span class="pill-win">Optimal</span>'), kernel),
+    sigma = ifelse(is.na(sigma), "—", fmt_num(sigma, 2)),
+    RMSE = fmt_num(RMSE, 3), MAE = fmt_num(MAE, 3), R2 = fmt_num(R2, 3)
+  ) %>% select(`#`, kernel, C, epsilon, sigma, RMSE, MAE, R2)
+
+nn_top_show <- head(nn_results, 6) %>%
+  mutate(
+    `#` = row_number(),
+    size = ifelse(`#` == 1, paste0(size, '<span class="pill-win">Optimal</span>'), as.character(size)),
+    decay = fmt_num(decay, 2),
+    RMSE = fmt_num(RMSE, 3), MAE = fmt_num(MAE, 3), R2 = fmt_num(R2, 3)
+  ) %>% select(`#`, size, decay, RMSE, MAE, R2)
+
+tagList(
+  paper_table(svr_top_show, "Tabel 4A. Top-6 Grid Tuning SVR (5-Fold Stratified CV)",
+              col_names = c("#", "Kernel", "C", "ε", "σ", "CV RMSE", "CV MAE", "CV R²"),
+              align = c("c", "l", rep("r", 6)), highlight_row = 1,
+              note = "Seluruh 60 kombinasi tersedia interaktif di Lampiran B."),
+  paper_table(nn_top_show, "Tabel 4B. Top-6 Grid Tuning Shallow NN (5-Fold Stratified CV)",
+              col_names = c("#", "Hidden Units (size)", "Weight Decay (λ)", "CV RMSE", "CV MAE", "CV R²"),
+              align = c("c", "l", rep("r", 4)), highlight_row = 1,
+              note = "Seluruh 16 kombinasi tersedia interaktif di Lampiran B.")
+)
+```
+
+```{r bab4-dnn-tuning-loss}
+dnn_tbl_show <- dnn_results %>%
+  mutate(
+    `#` = row_number(),
+    arsitektur = ifelse(`#` == 1, paste0(arsitektur, '<span class="pill-win">Optimal</span>'), arsitektur),
+    lambda = fmt_num(lambda, 3),
+    RMSE = fmt_num(RMSE, 3), MAE = fmt_num(MAE, 3), R2 = fmt_num(R2, 3)
+  ) %>% select(`#`, arsitektur, lambda, epochs, RMSE, MAE, R2)
+
+p_dnn_loss <- plot_ly(
+  data = dnn_history, x = ~epoch, y = ~Loss, type = "scatter", mode = "lines",
+  line = list(color = PAL_BLUE, width = 2.6), fill = "tozeroy", fillcolor = "rgba(37, 99, 235, 0.08)",
+  name = "Total Loss (MSE + L2)", height = 370,
+  hovertemplate = "Epoch %{x}<br>Loss: %{y:.4f}<extra></extra>"
+) %>%
+  add_lines(y = ~MSE, line = list(color = PAL_SKY, width = 2.0, dash = "dot"), name = "MSE Standar") %>%
+  layout(
+    xaxis = list(title = "Epoch Pelatihan", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "Loss (Skala Standar)", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.2),
+    margin = list(t = 18, b = 64, l = 60, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+tagList(
+  paper_table(dnn_tbl_show, "Tabel 4C. Seluruh 8 Kombinasi Grid Tuning Deep NN (5-Fold Stratified CV)",
+              col_names = c("#", "Arsitektur", "λ (L2)", "Epochs", "CV RMSE", "CV MAE", "CV R²"),
+              align = c("c", "l", rep("r", 5)), highlight_row = 1,
+              note = paste0("Implementasi murni R (Xavier + tanh + Adam lr=0,01, 3-seed). Parameter per DNN optimal: ", dnn_n_params, ".")),
+  viz_card(
+    p_dnn_loss,
+    title = paste0("Kurva Loss Latih Deep Neural Network (Arsitektur ", best_dnn_cfg$arsitektur, ")"),
+    subtitle = "Penurunan Total Loss (MSE terstandarisasi + penalti L2) sepanjang iterasi full-batch Adam.",
+    tag = "DIAGNOSTIK OPTIMISASI · DEEP NN"
+  )
+)
+```
+
+### 4.2 Kestabilan Antar-*Fold* dan Perbandingan Performa Akhir (*Test Set* 20%)
+
+```{r bab4-fold-and-final}
+fold_comp <- data.frame(
+  Fold = c(svr_fold_eval$Fold, "<strong>Mean ± SD</strong>"),
+  n_val = c(as.character(svr_fold_eval$n_val), as.character(sum(svr_fold_eval$n_val))),
+  SVR_RMSE = c(fmt_num(svr_fold_eval$RMSE, 3), paste0("<strong>", fmt_num(mean(svr_fold_eval$RMSE), 3), " ± ", fmt_num(sd(svr_fold_eval$RMSE), 3), "</strong>")),
+  SVR_R2   = c(fmt_num(svr_fold_eval$R2, 3),   paste0("<strong>", fmt_num(mean(svr_fold_eval$R2), 3),   " ± ", fmt_num(sd(svr_fold_eval$R2), 3),   "</strong>")),
+  NN_RMSE  = c(fmt_num(nn_fold_eval$RMSE, 3),  paste0("<strong>", fmt_num(mean(nn_fold_eval$RMSE), 3),  " ± ", fmt_num(sd(nn_fold_eval$RMSE), 3),  "</strong>")),
+  NN_R2    = c(fmt_num(nn_fold_eval$R2, 3),    paste0("<strong>", fmt_num(mean(nn_fold_eval$R2), 3),    " ± ", fmt_num(sd(nn_fold_eval$R2), 3),    "</strong>")),
+  DNN_RMSE = c(fmt_num(dnn_fold_eval$RMSE, 3), paste0("<strong>", fmt_num(mean(dnn_fold_eval$RMSE), 3), " ± ", fmt_num(sd(dnn_fold_eval$RMSE), 3), "</strong>")),
+  DNN_R2   = c(fmt_num(dnn_fold_eval$R2, 3),   paste0("<strong>", fmt_num(mean(dnn_fold_eval$R2), 3),   " ± ", fmt_num(sd(dnn_fold_eval$R2), 3),   "</strong>")),
+  stringsAsFactors = FALSE
+)
+
+eval_show <- eval_tbl %>%
+  mutate(
+    idx = row_number(),
+    Model = ifelse(idx == best_row_idx, paste0(Model, '<span class="pill-win">Terbaik</span>'), Model),
+    CV_RMSE = ifelse(is.na(CV_RMSE), "—", fmt_num(CV_RMSE, 3)),
+    CV_R2   = ifelse(is.na(CV_R2),   "—", fmt_num(CV_R2, 3)),
+    RMSE = fmt_num(RMSE, 3), MAE = fmt_num(MAE, 3), R2 = fmt_num(R2, 3),
+    MAPE = paste0(fmt_num(MAPE, 2), "%")
+  ) %>% select(Model, CV_RMSE, CV_R2, RMSE, MAE, R2, MAPE)
+
+tagList(
+  paper_table(fold_comp, "Tabel 5. Kestabilan Kinerja Antar-Fold (5-Fold Stratified CV: SVR, Shallow NN, & Deep NN)",
+              col_names = c("Fold", "n Val", "SVR RMSE", "SVR R²", "NN RMSE", "NN R²", "DNN RMSE", "DNN R²"),
+              align = c("l", rep("r", 7))),
+  paper_table(eval_show, "Tabel 6. Perbandingan Performa Akhir pada 5-Fold CV dan Data Uji (n = 103 Kab/Kota)",
+              col_names = c("Model & Konfigurasi Optimal", "CV RMSE", "CV R²", "Test RMSE", "Test MAE (pp)", "Test R²", "Test MAPE"),
+              align = c("l", rep("r", 6)), highlight_row = best_row_idx,
+              note = "Pemilihan model terbaik dilakukan otomatis oleh kode berdasarkan Test RMSE terendah di antara SVR, Shallow NN, dan Deep NN.")
+)
+```
+
+<div class="insight-box amber">
+<div class="insight-title">Audit Kompleksitas, Konvergensi, &amp; Validitas Rentang Prediksi (Standar Modul Praktikum 5 &amp; 6)</div>
+<ul style="margin:4px 0 0 0; padding-left:18px; font-size:0.89rem;">
+<li><strong>SVR:</strong> Jumlah <em>Support Vectors</em> = <strong>`r svr_nsv`</strong> dari `r nrow(train_df)` data latih (`r fmt_num(svr_nsv / nrow(train_df) * 100, 1)`%).</li>
+<li><strong>Shallow NN (<code>nnet</code>):</strong> Jumlah parameter = <strong>`r nn_n_params`</strong> bobot/bias (`(5+1)×size + (size+1)`), status belum konvergen pada 5-seed final = <strong>`r nn_nonconv_final`</strong> (`convergence == 0` seluruhnya).</li>
+<li><strong>Deep NN (Adam):</strong> Jumlah parameter = <strong>`r dnn_n_params`</strong> bobot/bias pada arsitektur <code>`r best_dnn_cfg$arsitektur`</code>; penurunan <em>training loss</em> dari `r fmt_num(dnn_history$Loss[1], 3)` ke `r fmt_num(tail(dnn_history$Loss, 1), 3)` menunjukkan optimisasi berjalan stabil, meski generalisasi tetap dinilai dari Test Set.</li>
+<li><strong>Cek Prediksi di Luar Rentang Wajar [0%, 100%] pada Test Set:</strong> SVR = `r oor_check["SVR"]`, Shallow NN = `r oor_check["NN"]`, Deep NN = `r oor_check["DNN"]`, OLS = `r oor_check["OLS"]` observasi.</li>
+</ul>
+</div>
+
+Pada data uji (*n* = `r nrow(test_df)`), `r best_name` memperoleh performa terbaik dengan Test RMSE = `r fmt_num(eval_tbl$RMSE[best_row_idx], 3)`, MAE = `r fmt_num(eval_tbl$MAE[best_row_idx], 3)` pp, dan R² = `r fmt_num(eval_tbl$R2[best_row_idx], 3)`. Hasil ini lebih baik daripada `r other_name` (Test RMSE = `r fmt_num(eval_tbl$RMSE[other_row_idx], 3)`), baseline OLS (Test RMSE = `r fmt_num(eval_tbl$RMSE[ols_row_idx], 3)`, R² = `r fmt_num(eval_tbl$R2[ols_row_idx], 3)`), dan baseline rata-rata latih (Test RMSE = `r fmt_num(eval_tbl$RMSE[mean_row_idx], 3)`). Dibandingkan regresi linear OLS, galat RMSE turun sebesar `r fmt_num(eval_tbl$RMSE[ols_row_idx] - eval_tbl$RMSE[best_row_idx], 3)` dan R² meningkat `r fmt_num((eval_tbl$R2[best_row_idx] - eval_tbl$R2[ols_row_idx]) * 100, 1)` poin persentase.
+
+<div class="insight-box">
+<div class="insight-title">Interpretasi Metodologis: Keunggulan Model Non-Linear dan Perbedaan Peringkat CV vs Test Set</div>
+<p style="margin-bottom:8px;">Tabel 5 dan Tabel 6 memperlihatkan tiga hal pokok. Seluruh model non-linear (SVR, Deep NN, dan Shallow NN) mengalahkan regresi linear OLS dan <em>null model</em>, sejalan dengan kelengkungan kurva LOESS pada Bab III yang menunjukkan bahwa dampak deprivasi layanan dasar meningkat lebih tajam di daerah tertinggal. Meskipun Deep NN mencatat rata-rata CV RMSE terendah (`r fmt_num(best_dnn_cfg$RMSE, 3)`), SVR RBF justru memberi generalisasi terbaik pada data uji independen (`r fmt_num(eval_tbl$RMSE[1], 3)` dibanding `r fmt_num(eval_tbl$RMSE[3], 3)`). Pada data <em>cross-sectional</em> berukuran sedang (<em>n</em> latih = `r nrow(train_df)`, 5 fitur) yang memuat <em>outlier</em> ekstrem di kawasan timur, fungsi <em>$\varepsilon$-insensitive loss</em> dan regularisasi <em>margin</em> pada SVR lebih tahan terhadap tarikan <em>outlier</em> dibandingkan jaringan berlapis banyak dengan jumlah parameter lebih besar (`r dnn_n_params` parameter pada Deep NN). Selain itu, seluruh model menghasilkan 0 prediksi di luar rentang [0%, 100%], sehingga hasil prediksinya stabil secara numerik.</p>
+</div>
+
+### 4.3 Diagnostik Prediksi, Residual Test Set, dan *Permutation Feature Importance*
+
+```{r bab4-diag-and-imp}
+ap_df <- data.frame(
+  kab_kota = test_df$kab_kota, provinsi = test_df$provinsi,
+  Aktual = test_df[[target]], SVR = pred_svr_test, `Shallow NN` = pred_nn_test, `Deep NN` = pred_dnn_test,
+  check.names = FALSE
+) %>% pivot_longer(cols = c("SVR", "Shallow NN", "Deep NN"), names_to = "Model", values_to = "Prediksi")
+max_val <- max(c(ap_df$Aktual, ap_df$Prediksi)) * 1.05
+
+p_ap <- plot_ly(
+  data = ap_df, x = ~Aktual, y = ~Prediksi, color = ~Model,
+  colors = c("SVR" = PAL_BLUE, "Shallow NN" = PAL_TEAL, "Deep NN" = PAL_AMBER),
+  type = "scatter", mode = "markers", marker = list(size = 7.5, opacity = 0.8), height = 410,
+  text = ~paste0(kab_kota, ", ", provinsi),
+  hovertemplate = "<b>%{text}</b> (%{fullData.name})<br>Aktual: %{x:.2f}% · Pred: %{y:.2f}%<extra></extra>"
+) %>%
+  add_segments(x = 0, xend = max_val, y = 0, yend = max_val, inherit = FALSE,
+               line = list(dash = "dash", color = PAL_CORAL, width = 1.6), name = "Ideal (y = x)", hoverinfo = "none") %>%
+  layout(
+    xaxis = list(title = "P0 Aktual (%)", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "P0 Prediksi (%)", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.18),
+    margin = list(t = 18, b = 64, l = 60, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+res_te_df <- data.frame(
+  kab_kota = test_df$kab_kota, provinsi = test_df$provinsi, kawasan = test_df$kawasan,
+  Prediksi = best_pred_test, Residual = test_df[[target]] - best_pred_test
+)
+p_res_te <- plot_ly(
+  data = res_te_df, x = ~Prediksi, y = ~Residual, color = ~kawasan,
+  colors = c("Maluku-Papua" = PAL_CORAL, "Nusa Tenggara" = PAL_AMBER,
+             "Sulawesi" = "#6366F1", "Sumatera" = PAL_TEAL,
+             "Jawa-Bali" = PAL_BLUE, "Kalimantan" = "#64748B"),
+  type = "scatter", mode = "markers", marker = list(size = 8, opacity = 0.84), height = 410,
+  text = ~paste0(kab_kota, ", ", provinsi),
+  hovertemplate = "<b>%{text}</b><br>Pred: %{x:.2f}% · Residual: %{y:+.2f} pp<extra></extra>"
+) %>%
+  add_segments(x = min(res_te_df$Prediksi), xend = max(res_te_df$Prediksi), y = 0, yend = 0, inherit = FALSE,
+               line = list(dash = "dash", color = PAL_SLATE, width = 1.5), name = "Nol (y = 0)", hoverinfo = "none") %>%
+  layout(
+    xaxis = list(title = "P0 Prediksi (%)", gridcolor = "#EEF2F7"),
+    yaxis = list(title = "Residual: Aktual − Prediksi (pp)", gridcolor = "#EEF2F7"),
+    legend = list(orientation = "h", y = -0.2),
+    margin = list(t = 18, b = 68, l = 65, r = 20),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+imp_plot <- imp_df %>% arrange(Delta_RMSE) %>% mutate(Label_f = factor(Label, levels = Label))
+imp_bar_cols <- colorRampPalette(c("#BFDBFE", "#60A5FA", "#2563EB", "#1E3A8A", "#0A1F44"))(nrow(imp_plot))
+p_imp <- plot_ly(
+  data = imp_plot, x = ~Delta_RMSE, y = ~Label_f, type = "bar", orientation = "h", height = 350,
+  marker = list(color = ifelse(imp_plot$Delta_RMSE >= 0, imp_bar_cols, "#CBD5E1")),
+  text = ~paste0(ifelse(Delta_RMSE >= 0, "+", ""), fmt_num(Delta_RMSE, 3), " (", fmt_num(Share_Pct, 1), "%)"),
+  textposition = "outside",
+  hovertemplate = "<b>%{y}</b><br>ΔRMSE: %{x:.3f} pp<extra></extra>"
+) %>%
+  layout(
+    xaxis = list(title = "Kenaikan RMSE saat Fitur Diacak — ΔRMSE (pp)", gridcolor = "#EEF2F7",
+                 range = c(min(0, min(imp_plot$Delta_RMSE) * 1.4), max(imp_plot$Delta_RMSE) * 1.35)),
+    yaxis = list(title = ""),
+    margin = list(t = 18, b = 52, l = 10, r = 36),
+    paper_bgcolor = "#FFFFFF", plot_bgcolor = "#FFFFFF"
+  )
+
+imp_tbl_show <- imp_df %>%
+  mutate(
+    Peringkat   = row_number(),
+    Variabel    = paste0("<code>", Fitur, "</code>"),
+    RMSE_Base   = fmt_num(base_rmse, 3),
+    RMSE_Acak   = fmt_num(base_rmse + Delta_RMSE, 3),
+    Delta_RMSE_f = paste0(ifelse(Delta_RMSE >= 0, "+", ""), fmt_num(Delta_RMSE, 3)),
+    Share_f     = paste0(fmt_num(Share_Pct, 1), "%"),
+    Corr_Y      = fmt_num(as.numeric(r_with_y[Fitur]), 3),
+    Beta_OLS    = fmt_num(as.numeric(ols_coefs[Fitur]), 3)
+  ) %>%
+  select(Peringkat, Variabel, Label, RMSE_Base, RMSE_Acak, Delta_RMSE_f, Share_f, Corr_Y, Beta_OLS)
+
+tagList(
+  viz_card(
+    p_ap,
+    title = "Aktual vs Prediksi P0 pada Data Uji (n = 103 Kab/Kota)",
+    subtitle = "Semakin dekat titik ke garis diagonal merah putus-putus (y = x), semakin akurat prediksi model.",
+    tag = "DIAGNOSTIK TEST SET · AKURASI"
+  ),
+  viz_card(
+    p_res_te,
+    title = paste0("Sebaran Residual vs Prediksi — ", best_name, " (Test Set)"),
+    subtitle = "Residual positif berarti P0 aktual lebih tinggi daripada prediksi model; klik legenda untuk memfilter kawasan.",
+    tag = "DIAGNOSTIK TEST SET · RESIDUAL"
+  ),
+  viz_card(
+    p_imp,
+    title = paste0("Permutation Feature Importance — ", best_name, " (50 Permutasi Test Set)"),
+    subtitle = "Semakin besar kenaikan RMSE (ΔRMSE) ketika suatu fitur diacak, semakin dominan kontribusinya.",
+    tag = "INTERPRETABILITAS · PENTINGNYA FITUR"
+  ),
+  paper_table(
+    imp_tbl_show,
+    caption = paste0("Tabel 6B. Evaluasi Kontribusi Fitur Berbasis RMSE (Permutation Importance ", best_name, ", 50 Permutasi Test Set) & Referensi Arah OLS"),
+    col_names = c("#", "Fitur", "Indikator Multidimensi", "RMSE Dasar", "RMSE Acak", "ΔRMSE", "Pangsa", "r (Y)", "OLS (β)"),
+    align = c("c", "l", "l", rep("r", 6)),
+    highlight_row = 1,
+    note = "ΔRMSE = RMSE setelah fitur diacak dikurangi RMSE dasar pada Test Set (n = 103). Karena SVR RBF & NN bersifat non-linear tanpa koefisien tunggal, arah pengaruh dilengkapi dari Korelasi Pearson (r) dan koefisien regresi linear OLS (β)."
+  )
+)
+```
+
+Indikator kesehatan dan pendidikan menyumbang porsi terbesar terhadap akurasi prediksi. `r imp_df$Label[1]` berada di peringkat pertama (+`r fmt_num(imp_df$Delta_RMSE[1], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[1], 1)`%), disusul `r imp_df$Label[2]` (+`r fmt_num(imp_df$Delta_RMSE[2], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[2], 1)`%), `r imp_df$Label[3]` (+`r fmt_num(imp_df$Delta_RMSE[3], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[3], 1)`%), dan `r imp_df$Label[4]` (+`r fmt_num(imp_df$Delta_RMSE[4], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[4], 1)`%).
+
+Dominasi `uhh`, `rls`, dan `stunting` sejalan dengan temuan *World Bank Indonesia Poverty Assessment* (2023) mengenai peran modal manusia (*human capital*) dalam kemiskinan jangka panjang. Umur harapan hidup yang rendah dan prevalensi *stunting* yang tinggi berkaitan dengan kekurangan gizi kronis, beban penyakit, serta keterbatasan fasilitas kesehatan dasar. Kondisi ini menurunkan produktivitas penduduk usia kerja sekaligus meningkatkan risiko biaya pengobatan berat yang dapat mendorong rumah tangga rentan (*near-poor*) jatuh di bawah garis kemiskinan. Sementara itu, rata-rata lama sekolah (`rls`) yang rendah mempersempit peluang masuk ke pekerjaan formal, sehingga banyak pekerja bertahan di sektor informal berupah rendah.
+
+Pada sisi lain, `pou` mencatat $\Delta\text{RMSE}$ sebesar `r fmt_num(imp_df$Delta_RMSE[imp_df$Fitur == "pou"], 3)` meskipun korelasi bivariatnya dengan `p0_miskin` kuat (*r* = +`r fmt_num(r_with_y["pou"], 3)`). Penyebabnya adalah tumpang-tindih varians (*shared variance*) antara ketidakcukupan energi pangan dengan status gizi (`stunting`) dan kesehatan makro (`uhh`) yang sudah ditangkap oleh model. Dengan demikian, program pengentasan kemiskinan akan bekerja lebih efektif apabila intervensi kesehatan dan gizi (`uhh`, `stunting`, `pou`) dijalankan bersamaan dengan peningkatan pendidikan (`rls`) dan perluasan akses air bersih.
+
+### 4.4 Peta Choropleth Interaktif Multi-Layer (514 Kabupaten/Kota)
+
+Gunakan kontrol lapisan (*layer switcher*) di pojok kanan atas peta untuk berpindah antara P0 Aktual (%), Prediksi Model Terbaik (%), dan Residual (Aktual dikurangi Prediksi, dalam pp). Arahkan kursor atau klik kabupaten/kota mana saja untuk melihat profil indikatornya.
+
+```{r bab4-leaflet-map}
+map_rendered <- FALSE
+
+if (has_spatial && file.exists("data/raw/fsva_map_2026_level1.json")) {
+  map_widget <- tryCatch({
+    raw_topo <- jsonlite::fromJSON("data/raw/fsva_map_2026_level1.json", simplifyVector = FALSE)
+    tmp_topo <- tempfile(fileext = ".topojson")
+    # KRITIS: digits = NA mempertahankan presisi penuh scale TopoJSON (7.604e-05) agar pas 100% di basemap
+    jsonlite::write_json(raw_topo$vector, tmp_topo, auto_unbox = TRUE, digits = NA)
+
+    sf::sf_use_s2(FALSE)
+    sf_ind <- sf::st_read(tmp_topo, quiet = TRUE)
+    sf_ind <- sf_ind[, c("code", attr(sf_ind, "sf_column"))]
+    sf::st_crs(sf_ind) <- 4326
+    sf_ind <- sf::st_make_valid(sf_ind)
+    sf_ind <- sf::st_simplify(sf_ind, dTolerance = 0.012, preserveTopology = TRUE)
+    sf_ind$kode_fsva_chr <- as.character(sf_ind$code)
+
+    sf_joined <- sf_ind %>%
+      left_join(pred_df %>% mutate(kode_fsva_chr = as.character(kode_fsva)), by = "kode_fsva_chr")
+
+    # Palet warna gradasi halus (9-stop) ramah buta warna untuk 3 layer
+    pal_p0 <- colorNumeric(
+      palette = c("#EFF6FF", "#DBEAFE", "#93C5FD", "#60A5FA", "#FDE68A", "#FBBF24", "#F97316", "#DC2626", "#7F1D1D"),
+      domain  = c(0, max(sf_joined$p0_miskin, na.rm = TRUE)),
+      na.color = "#CBD5E1"
+    )
+    max_abs_res <- max(abs(sf_joined$residual_best), na.rm = TRUE)
+    pal_res <- colorNumeric(
+      palette = c("#0A1F44", "#1D4ED8", "#60A5FA", "#BFDBFE", "#F8FAFC", "#FDE68A", "#F59E0B", "#EA580C", "#991B1B"),
+      domain  = c(-max_abs_res, max_abs_res),
+      na.color = "#CBD5E1"
+    )
+
+    pop_html <- sprintf(
+      "<div style='font-family:Inter,sans-serif;font-size:12px;line-height:1.45;'>
+       <strong style='color:#0B2545;font-size:13px;'>%s</strong><br/>
+       <span style='color:#475569;'>%s · %s (%s)</span>
+       <hr style='margin:5px 0;border-color:#E2E8F0;'/>
+       <b>P0 Aktual:</b> %s%%<br/>
+       <b>Prediksi (%s):</b> %s%% &nbsp;|&nbsp; <b>SVR:</b> %s%%<br/>
+       <b>Residual (Akt − Pred):</b> <b style='color:%s;'>%s pp</b>
+       <hr style='margin:5px 0;border-color:#E2E8F0;'/>
+       RLS: %s th · UHH: %s th · Stunting: %s%%<br/>
+       Tanpa Air Bersih: %s%% · PoU: %s%%
+       </div>",
+      sf_joined$kab_kota, sf_joined$provinsi, sf_joined$kawasan, sf_joined$split,
+      fmt_num(sf_joined$p0_miskin, 2),
+      best_name, fmt_num(sf_joined$pred_best, 2), fmt_num(sf_joined$pred_svr, 2),
+      ifelse(sf_joined$residual_best >= 0, "#C83E1B", "#0B2545"),
+      paste0(ifelse(sf_joined$residual_best > 0, "+", ""), fmt_num(sf_joined$residual_best, 2)),
+      fmt_num(sf_joined$rls, 2), fmt_num(sf_joined$uhh, 2), fmt_num(sf_joined$stunting, 1),
+      fmt_num(sf_joined$tanpa_air_bersih, 1), fmt_num(sf_joined$pou, 1)
+    )
+    labels_hover <- lapply(pop_html, htmltools::HTML)
+
+    map_rendered <<- TRUE
+    div(
+      class = "viz-card",
+      leaflet(sf_joined, width = "100%", height = 510) %>%
+        addTiles(group = "OpenStreetMap") %>%
+        fitBounds(lng1 = 95.0, lat1 = -11.0, lng2 = 141.0, lat2 = 6.1) %>%
+        addPolygons(
+          group = "P0 Aktual (%)",
+          fillColor = ~pal_p0(p0_miskin), weight = 0.5, opacity = 0.9, color = "#FFFFFF", fillOpacity = 0.84,
+          highlightOptions = highlightOptions(weight = 2, color = "#0B2545", bringToFront = TRUE),
+          label = labels_hover, popup = pop_html
+        ) %>%
+        addPolygons(
+          group = paste0("Prediksi ", best_name, " (%)"),
+          fillColor = ~pal_p0(pred_best), weight = 0.5, opacity = 0.9, color = "#FFFFFF", fillOpacity = 0.84,
+          highlightOptions = highlightOptions(weight = 2, color = "#0B2545", bringToFront = TRUE),
+          label = labels_hover, popup = pop_html
+        ) %>%
+        addPolygons(
+          group = "Residual (Aktual − Prediksi)",
+          fillColor = ~pal_res(residual_best), weight = 0.5, opacity = 0.9, color = "#FFFFFF", fillOpacity = 0.84,
+          highlightOptions = highlightOptions(weight = 2, color = "#0B2545", bringToFront = TRUE),
+          label = labels_hover, popup = pop_html
+        ) %>%
+        addLayersControl(
+          baseGroups = c("P0 Aktual (%)", paste0("Prediksi ", best_name, " (%)"), "Residual (Aktual − Prediksi)"),
+          options = layersControlOptions(collapsed = FALSE)
+        ) %>%
+        addLegend(pal = pal_p0,  values = c(0, max(sf_joined$p0_miskin, na.rm = TRUE)),
+                  title = "P0 / Prediksi (%)", position = "bottomleft", opacity = 0.92) %>%
+        addLegend(pal = pal_res, values = c(-max_abs_res, max_abs_res),
+                  title = "Residual (pp)", position = "bottomright", opacity = 0.92)
+    )
+  }, error = function(e) NULL)
+  if (!is.null(map_widget)) map_widget
+}
+
+if (!map_rendered) {
+  ggplot(pred_df, aes(x = reorder(kawasan, residual_best, FUN = median), y = residual_best, fill = kawasan)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = PAL_CORAL) +
+    geom_boxplot(alpha = 0.8, show.legend = FALSE) + coord_flip() +
+    labs(title = paste0("Sebaran Residual (", best_name, ") per Kawasan"), x = NULL, y = "Residual (pp)")
+}
+```
+
+### 4.5 Simulasi Interaktif *What-If* Kebijakan Multidimensi
+
+Geser *slider* lima indikator multidimensi di bawah ini untuk mensimulasikan secara langsung arah perubahan estimasi Persentase Penduduk Miskin (`P0`) berbasis profil rata-rata nasional (pendekatan asosiatif-prediktif dari koefisien model linear referensi yang terkalibrasi pada data latih 2026).
+
+```{r bab4-whatif-sim, echo=FALSE, results='asis'}
+cat(sprintf(
+'<div class="sim-card" id="whatif-sim"
+  data-b0="%.6f" data-rls="%.6f" data-uhh="%.6f" data-stunt="%.6f" data-air="%.6f" data-pou="%.6f"
+  data-base-p0="%.2f">
+<div style="font-weight:800;color:#0B2545;font-size:0.98rem;">Simulator Skenario Kebijakan Multidimensi (Interaktif)</div>
+<div style="font-size:0.82rem;color:#475569;">Nilai awal disetel pada rata-rata nasional 514 kab/kota 2026. Geser slider untuk melihat estimasi perubahan P0.</div>
+<div class="sim-grid">
+  <div class="sim-ctrl"><label>RLS (Tahun): <span id="v_rls">%.2f</span></label><input type="range" id="s_rls" min="3" max="13.5" step="0.1" value="%.2f"></div>
+  <div class="sim-ctrl"><label>UHH (Tahun): <span id="v_uhh">%.2f</span></label><input type="range" id="s_uhh" min="64" max="79" step="0.1" value="%.2f"></div>
+  <div class="sim-ctrl"><label>Stunting (%%): <span id="v_stunt">%.1f</span></label><input type="range" id="s_stunt" min="5" max="55" step="0.5" value="%.1f"></div>
+  <div class="sim-ctrl"><label>Tanpa Air Bersih (%%): <span id="v_air">%.1f</span></label><input type="range" id="s_air" min="0" max="95" step="0.5" value="%.1f"></div>
+  <div class="sim-ctrl"><label>PoU (%%): <span id="v_pou">%.1f</span></label><input type="range" id="s_pou" min="1" max="55" step="0.5" value="%.1f"></div>
+</div>
+<div class="sim-out">
+  <div><strong>Estimasi P0 Skenario:</strong> <span class="sim-out-val" id="sim_pred">%.2f%%</span></div>
+  <div style="font-size:0.85rem;">Selisih vs Rata-rata Nasional (%.2f%%): <strong id="sim_delta">0,00 pp</strong></div>
+  <button type="button" id="sim_reset" style="background:#13A89E;color:#fff;border:none;border-radius:6px;padding:5px 12px;font-weight:700;cursor:pointer;">Reset</button>
+</div>
+</div>
+<script>
+(function(){
+  var box = document.getElementById("whatif-sim");
+  if(!box) return;
+  var b0 = parseFloat(box.dataset.b0), bR = parseFloat(box.dataset.rls),
+      bU = parseFloat(box.dataset.uhh), bS = parseFloat(box.dataset.stunt),
+      bA = parseFloat(box.dataset.air), bP = parseFloat(box.dataset.pou),
+      baseP0 = parseFloat(box.dataset.baseP0);
+  var ids = ["rls","uhh","stunt","air","pou"];
+  var init = {};
+  ids.forEach(function(k){ init[k] = document.getElementById("s_"+k).value; });
+  function update(){
+    var vR = parseFloat(document.getElementById("s_rls").value),
+        vU = parseFloat(document.getElementById("s_uhh").value),
+        vS = parseFloat(document.getElementById("s_stunt").value),
+        vA = parseFloat(document.getElementById("s_air").value),
+        vP = parseFloat(document.getElementById("s_pou").value);
+    document.getElementById("v_rls").textContent = vR.toFixed(2);
+    document.getElementById("v_uhh").textContent = vU.toFixed(2);
+    document.getElementById("v_stunt").textContent = vS.toFixed(1);
+    document.getElementById("v_air").textContent = vA.toFixed(1);
+    document.getElementById("v_pou").textContent = vP.toFixed(1);
+    var pred = Math.max(0, Math.min(100, b0 + bR*vR + bU*vU + bS*vS + bA*vA + bP*vP));
+    var delta = pred - baseP0;
+    document.getElementById("sim_pred").textContent = pred.toFixed(2).replace(".", ",") + "%%";
+    document.getElementById("sim_delta").textContent = (delta >= 0 ? "+" : "") + delta.toFixed(2).replace(".", ",") + " pp";
+  }
+  ids.forEach(function(k){ document.getElementById("s_"+k).addEventListener("input", update); });
+  document.getElementById("sim_reset").addEventListener("click", function(){
+    ids.forEach(function(k){ document.getElementById("s_"+k).value = init[k]; });
+    update();
+  });
+  update();
+})();
+</script>\n',
+  ols_coefs["(Intercept)"], ols_coefs["rls"], ols_coefs["uhh"], ols_coefs["stunting"], ols_coefs["tanpa_air_bersih"], ols_coefs["pou"],
+  mean(df$p0_miskin),
+  mean(df$rls), mean(df$rls),
+  mean(df$uhh), mean(df$uhh),
+  mean(df$stunting), mean(df$stunting),
+  mean(df$tanpa_air_bersih), mean(df$tanpa_air_bersih),
+  mean(df$pou), mean(df$pou),
+  mean(df$p0_miskin), mean(df$p0_miskin)
+))
+```
+
+### 4.6 Analisis Anomali Spasial (Top-5 Positif & Top-5 Negatif)
+
+```{r bab4-anomalies}
+anom_pos_show <- top5_pos %>%
+  transmute(
+    `Kabupaten / Kota` = kab_kota, Provinsi = provinsi,
+    `Aktual` = paste0(fmt_num(p0_miskin, 2), "%"),
+    `Prediksi` = paste0(fmt_num(pred_best, 2), "%"),
+    `Residual` = paste0('<span class="pill-pos">+', fmt_num(residual_best, 2), '</span>')
+  )
+anom_neg_show <- top5_neg %>%
+  transmute(
+    `Kabupaten / Kota` = kab_kota, Provinsi = provinsi,
+    `Aktual` = paste0(fmt_num(p0_miskin, 2), "%"),
+    `Prediksi` = paste0(fmt_num(pred_best, 2), "%"),
+    `Residual` = paste0('<span class="pill-neg">', fmt_num(residual_best, 2), '</span>')
+  )
+
+tagList(
+  paper_table(anom_pos_show, "Tabel 7A. Top-5 Anomali Positif (Aktual >> Prediksi)",
+              align = c("l", "l", "r", "r", "r"),
+              note = "Beban geografis/logistik memperparah kemiskinan melampaui 5 indikator dasar."),
+  paper_table(anom_neg_show, "Tabel 7B. Top-5 Anomali Negatif (Aktual << Prediksi)",
+              align = c("l", "l", "r", "r", "r"),
+              note = "Kemiskinan moneter rendah, namun ketertinggalan layanan dasar multidimensi masih tinggi.")
+)
+```
+
+<div class="insight-box warn">
+<div class="insight-title">Pembahasan Substantif: Dua Wajah Ketimpangan Wilayah Indonesia dan Implikasinya</div>
+<p style="margin-bottom:10px;">Pada kelompok anomali positif di Papua dan Nusa Tenggara, residual tertinggi terjadi di `r top5_pos$kab_kota[1]` (`r top5_pos$provinsi[1]`) sebesar +`r fmt_num(top5_pos$residual_best[1], 2)` pp (aktual `r fmt_num(top5_pos$p0_miskin[1], 2)`% dibanding prediksi `r fmt_num(top5_pos$pred_best[1], 2)`%), diikuti `r top5_pos$kab_kota[2]` dan `r top5_pos$kab_kota[3]`. Besarnya residual positif menunjukkan bahwa kemiskinan moneter di wilayah tersebut lebih berat daripada perkiraan berdasarkan lima indikator layanan dasar. Faktor di luar model ikut berperan besar, seperti keterisolasian geografis wilayah pegunungan dan kepulauan, mahalnya biaya transportasi dan logistik pangan (<em>high-cost economy</em>), serta terbatasnya lapangan kerja produktif. Karena itu, perbaikan kesehatan dan pendidikan di kantong anomali positif perlu dipadukan dengan subsidi konektivitas logistik, pengamanan pasokan pangan lokal, dan penguatan ekonomi masyarakat setempat.</p>
+<p style="margin-bottom:0;">Sebaliknya, seluruh lima besar anomali negatif terkonsentrasi di `r paste(unique(top5_neg$provinsi), collapse = ", ")`, dengan residual terbesar di `r top5_neg$kab_kota[1]` (`r fmt_num(top5_neg$residual_best[1], 2)` pp). Pola ini berkaitan dengan pertumbuhan berbasis sumber daya alam dan hilirisasi industri (<em>enclave growth</em>): aktivitas pertambangan dan smelter mendorong pendapatan moneter sehingga angka <code>P0</code> tampak rendah, tetapi kualitas layanan dasar (<code>uhh</code>, <code>stunting</code>, dan <code>tanpa_air_bersih</code>) masih tertinggal. Kondisi ini menunjukkan keterbatasan ukuran kemiskinan moneter tunggal. Jika penerimaan fiskal daerah belum dikonversi ke fasilitas kesehatan, sanitasi, air bersih, dan pendidikan, kesejahteraan warga di wilayah tersebut tetap rapuh dalam jangka panjang.</p>
+</div>
+
+### 4.7 Hasil Lengkap Seluruh Wilayah: Rekap 6 Kawasan, 38 Provinsi, & Semua 514 Kabupaten/Kota
+
+```{r bab4-full-kawasan}
+kaw_show <- kawasan_stat %>%
+  transmute(
+    Kawasan = kawasan, `n Kab/Kota` = n,
+    `Mean P0 (%)` = fmt_num(mean_p0, 2), `Median P0 (%)` = fmt_num(med_p0, 2),
+    `Mean Pred (%)` = fmt_num(mean_pred, 2), `Mean Residual` = fmt_num(mean_res, 2),
+    `Mean UHH` = fmt_num(mean_uhh, 2), `Mean RLS` = fmt_num(mean_rls, 2), `Mean Stunting` = fmt_num(mean_stunt, 2)
+  )
+
+paper_table(
+  kaw_show,
+  caption = "Tabel 8. Rekapitulasi Hasil Pemodelan dan Indikator Multidimensi Menurut 6 Kawasan Indonesia (2026)",
+  align = c("l", rep("r", 8))
+)
+```
+
+```{r bab4-full-prov}
+dt_styled(
+  prov_stat,
+  colnames_id = c("Provinsi", "Kawasan", "n Kab/Kota", "Mean P0 (%)", "Mean Pred (%)", "Mean Res", "RLS", "UHH", "Stunting", "Tnp Air", "PoU"),
+  page_len = 10,
+  caption = "Tabel 9. Ringkasan Lengkap Seluruh 38 Provinsi di Indonesia (Interaktif — Dapat Diurutkan & Dicari)"
+)
+```
+
+```{r bab4-full-514}
+dt_styled(
+  pred_df %>%
+    select(kode_bps, provinsi, kab_kota, kawasan, tipe, split, p0_miskin, pred_svr, pred_nn, pred_dnn, pred_best, residual_best, rls, uhh, stunting, tanpa_air_bersih, pou),
+  colnames_id = c("Kode BPS", "Provinsi", "Kabupaten/Kota", "Kawasan", "Tipe", "Split", "P0 Aktual", "Pred SVR", "Pred NN", "Pred DNN", "Pred Terbaik", "Residual", "RLS", "UHH", "Stunting", "Tnp Air", "PoU"),
+  page_len = 15,
+  col_filter = "top",
+  caption = "Tabel 10. Hasil Lengkap Seluruh 514 Kabupaten/Kota di Indonesia (Filter & Pencarian Interaktif per Kolom)"
+)
+```
+
+## BAB V. Kesimpulan, Keterbatasan, dan Rekomendasi
+
+### 5.1 Kesimpulan
+
+Berdasarkan analisis data resmi 514 kabupaten/kota Indonesia tahun 2026 dan data pembanding World Bank (2021 PPP), keempat tujuan penelitian terjawab sebagai berikut:
+
+1. Meskipun kemiskinan nasional BPS tercatat `r fmt_num(wb_idn$pov_national, 1)`%, pada ambang global World Bank untuk negara berpendapatan menengah-atas (\$8,30 per hari, 2021 PPP) masih ada `r fmt_num(wb_idn$pov_830_umic, 1)`% penduduk Indonesia di bawah ambang tersebut. Angka ini jauh lebih tinggi daripada rata-rata Dunia (`r fmt_num(wb_wld$pov_830_umic, 1)`%) serta Asia Timur dan Pasifik (`r fmt_num(wb_eas$pov_830_umic, 1)`%). Di tingkat domestik, ketimpangan antarwilayah masih lebar: kawasan `r kawasan_stat$kawasan[1]` mencatat rata-rata `p0_miskin` tertinggi (`r fmt_num(kawasan_stat$mean_p0[1], 2)`%), dan rata-rata kemiskinan di Kabupaten (`r fmt_num(mean(df$p0_miskin[df$tipe == "Kabupaten"]), 2)`%) hampir dua kali lipat dibandingkan Kota (`r fmt_num(mean(df$p0_miskin[df$tipe == "Kota"]), 2)`%), dengan hubungan non-linear pada kelima indikator multidimensi.
+2. Dari evaluasi `r nrow(svr_grid)` konfigurasi SVR, `r nrow(nn_grid)` konfigurasi Shallow NN, dan `r nrow(dnn_grid)` konfigurasi Deep NN (820 pelatihan model pada 5-Fold Stratified CV tanpa kebocoran data), `r best_name` mencapai generalisasi terbaik pada data uji (Test RMSE = `r fmt_num(eval_tbl$RMSE[best_row_idx], 3)`, Test MAE = `r fmt_num(eval_tbl$MAE[best_row_idx], 3)` pp, Test R² = `r fmt_num(eval_tbl$R2[best_row_idx], 3)`, 0 prediksi di luar rentang [0%, 100%]). Ketiga model non-linear tersebut mengungguli baseline linear OLS (Test RMSE = `r fmt_num(eval_tbl$RMSE[ols_row_idx], 3)`, R² = `r fmt_num(eval_tbl$R2[ols_row_idx], 3)`) dan baseline rata-rata latih (Test RMSE = `r fmt_num(eval_tbl$RMSE[mean_row_idx], 3)`).
+3. Evaluasi *Permutation Feature Importance* (50 permutasi pada Test Set, Tabel 6B) menunjukkan bahwa `r imp_df$Label[1]` (+`r fmt_num(imp_df$Delta_RMSE[1], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[1], 1)`%), `r imp_df$Label[2]` (+`r fmt_num(imp_df$Delta_RMSE[2], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[2], 1)`%), dan `r imp_df$Label[3]` (+`r fmt_num(imp_df$Delta_RMSE[3], 3)` RMSE atau `r fmt_num(imp_df$Share_Pct[3], 1)`%) menjadi faktor penentu terkuat dalam prediksi tingkat kemiskinan.
+4. Peta choropleth 514 kabupaten/kota memperlihatkan dua pola anomali yang berlawanan. Anomali positif terkonsentrasi di Papua dan Nusa Tenggara (tertinggi di `r top5_pos$kab_kota[1]`, residual +`r fmt_num(top5_pos$residual_best[1], 2)` pp) akibat keterisolasian geografis dan biaya logistik tinggi. Sebaliknya, seluruh lima besar anomali negatif berada di `r paste(unique(top5_neg$provinsi), collapse = ", ")` (terbesar di `r top5_neg$kab_kota[1]`, residual `r fmt_num(top5_neg$residual_best[1], 2)` pp), di mana pendapatan moneter dari sektor hilirisasi belum diikuti pemerataan layanan dasar multidimensi.
+
+### 5.2 Keterbatasan Penelitian
+
+1. Data penelitian bersifat *cross-sectional* (tahun 2026), sehingga seluruh hubungan antarvariabel, termasuk estimasi pada Simulator *What-If*, bersifat asosiatif dan prediktif, bukan bukti hubungan kausal.
+2. Beberapa faktor struktural daerah belum masuk sebagai fitur model, seperti indeks biaya logistik, tingkat pengangguran terbuka, proporsi pekerja informal, dan Rasio Gini. Sebagian pengaruh variabel tersebut tercermin pada residual pemetaan di Papua dan Maluku Utara.
+3. Meskipun stratifikasi kawasan 80:20 menjaga keseimbangan geografis, keberadaan *outlier* kemiskinan ekstrem di kawasan Papua pada *split* tunggal 20% memengaruhi selisih antara $R^2$ 5-Fold CV (`r fmt_num(eval_tbl$CV_R2[best_row_idx], 3)`) dan $R^2$ Test Set (`r fmt_num(eval_tbl$R2[best_row_idx], 3)`).
+
+### 5.3 Rekomendasi Kebijakan dan Pengembangan Lanjutan
+
+1. Kementerian PPN/Bappenas, Kemensos, Kemenkes, dan Bapanas dapat mengarahkan anggaran pengentasan kemiskinan RPJMN 2025-2029 secara terpadu pada perbaikan derajat kesehatan (`uhh`), penurunan `stunting` dan `pou`, serta perluasan pendidikan menengah (`rls`). Pemetaan multidimensi ini dapat dipakai sebagai lapisan penargetan wilayah (*geographic targeting*) pendamping DTSEN untuk melindungi kelompok *near-poor*.
+2. Pemerintah daerah di kantong anomali positif Papua dan Nusa Tenggara (`r top5_pos$kab_kota[1]`, `r top5_pos$kab_kota[2]`, `r top5_pos$kab_kota[3]`, `r top5_pos$kab_kota[4]`, dan `r top5_pos$kab_kota[5]`) perlu menggabungkan perbaikan layanan dasar dengan program penurunan biaya logistik, seperti perbaikan konektivitas transportasi, tol laut atau jembatan udara pangan, serta penguatan pasokan pangan lokal.
+3. Pemerintah daerah di `r paste(unique(top5_neg$provinsi), collapse = ", ")` perlu memastikan penerimaan fiskal daerah dan dana tanggung jawab sosial industri ekstraktif dialokasikan secara terukur untuk mengejar ketertinggalan akses air bersih (`tanpa_air_bersih`), gizi balita (`stunting`), dan fasilitas kesehatan primer agar rendahnya `P0` moneter bertahan dalam jangka panjang.
+4. Penelitian lanjutan dapat memperluas dataset menjadi data panel multi-tahun untuk memodelkan dinamika keluar-masuk kemiskinan antarwaktu, menambahkan fitur kewilayahan seperti bobot ketetanggaan atau indeks kemahalan logistik, serta menerapkan *repeated nested K-fold cross-validation* dan SHAP values untuk melengkapi *Permutation Importance*.
+
+## Daftar Pustaka
+
+1. Alfia, L., Nugroho, F., & Arif, Y. M. (2025). Comparative analysis of artificial neural networks, linear regression, random forest, and support vector machine for predicting poverty levels in Indonesia. *IJADIS*.
+2. Alkire, S., & Foster, J. (2011). Counting and multidimensional poverty measurement. *Journal of Public Economics*, 95(7-8), 476-487.
+3. Alkire, S., & Santos, M. E. (2014). Measuring acute poverty in the developing world: Robustness and scope of the Multidimensional Poverty Index. *World Development*, 59, 251-274.
+4. Badan Pangan Nasional. (2026). *Peta Ketahanan dan Kerentanan Pangan (FSVA) Kabupaten/Kota Tahun 2026*. Jakarta: Bapanas RI.
+5. Badan Pusat Statistik. (2026). *Persentase Penduduk Miskin (P0), Rata-rata Lama Sekolah, dan Umur Harapan Hidup Menurut Kabupaten/Kota Tahun 2026*. Jakarta: BPS RI.
+6. CoSciTech. (2026). Modeling and prediction of poverty levels in West Sumatra province using support vector machines. *Journal of Computer Science and Information Technology (CoSciTech)*.
+7. Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A., & Vapnik, V. (1996). Support vector regression machines. *NeurIPS*, 9, 155-161.
+8. Kementerian PPN/Bappenas. (2025). *Peraturan Presiden Republik Indonesia Nomor 12 Tahun 2025 tentang Rencana Pembangunan Jangka Menengah Nasional (RPJMN) Tahun 2025-2029*. Jakarta: Kementerian PPN/Bappenas RI.
+9. Kingma, D. P., & Ba, J. (2014). Adam: A method for stochastic optimization. *arXiv preprint arXiv:1412.6980*.
+10. United Nations. (2026). *The Sustainable Development Goals Report 2026*. New York: UN DESA.
+11. World Bank. (2023). *Indonesia Poverty Assessment: Pathways Towards Economic Security*. Washington, DC: World Bank Group.
+12. World Bank. (2025). *Poverty and Inequality Platform (PIP): Global Poverty Lines (2021 PPP)*. Washington, DC: World Bank Open Data.
+
+## Lampiran
+
+### Lampiran A. Kamus Data Resmi
+
+```{r lampiran-kamus}
+kamus_df <- data.frame(
+  Kolom   = paste0("<code>", c("kode_bps", "kode_fsva", "provinsi / kab_kota", "tipe / kawasan", "p0_miskin", "rls", "uhh", "stunting", "tanpa_air_bersih", "pou"), "</code>"),
+  Peran   = c("Identitas", "Identitas Peta", "Identitas Wilayah", "Stratifikasi", "Target (Y)", "Fitur (X₁)", "Fitur (X₂)", "Fitur (X₃)", "Fitur (X₄)", "Fitur (X₅)"),
+  Dimensi = c("—", "—", "—", "—", "Kemiskinan Moneter (SDG 1.2.1)", "Pendidikan (MPI)", "Kesehatan Makro (MPI)", "Kesehatan Gizi (MPI)", "Standar Hidup — Air (MPI)", "Standar Hidup — Pangan (SDG 2.1.1)"),
+  Satuan  = c("4 digit", "6 digit", "Teks", "Kategori", "Persen (%)", "Tahun", "Tahun", "Persen (%)", "Persen (%)", "Persen (%)"),
+  Sumber  = c("BPS 2026", "FSVA 2026", "BPS 2026", "BPS 2026", "BPS 2026 (ID 621)", "BPS 2026 (ID 415)", "BPS 2026 (ID 2206)", "FSVA 2026 (ID 12)", "FSVA 2026 (ID 9)", "FSVA 2026 (ID 7)"),
+  stringsAsFactors = FALSE
+)
+paper_table(kamus_df, "Tabel A1. Kamus Data Variabel Penelitian Kemiskinan Multidimensi 514 Kabupaten/Kota (2026)", align = c("l", "l", "l", "c", "l"))
+```
+
+### Lampiran B. Seluruh Hasil Grid *Hyperparameter Tuning* (SVR 60 Kombinasi & NN 16 Kombinasi)
+
+```{r lampiran-full-grid-svr}
+dt_styled(
+  svr_results %>% mutate(across(c(RMSE, MAE, R2), ~round(.x, 3)), MAPE = round(MAPE, 2)),
+  colnames_id = c("Kernel", "C", "Epsilon", "Sigma", "CV RMSE", "CV MAE", "CV R²", "CV MAPE (%)"),
+  page_len = 10,
+  caption = "Tabel A2. Seluruh 60 Kombinasi Grid Search 5-Fold CV untuk SVR"
+)
+```
+
+```{r lampiran-full-grid-nn}
+dt_styled(
+  nn_results %>% mutate(across(c(RMSE, MAE, R2), ~round(.x, 3)), MAPE = round(MAPE, 2)),
+  colnames_id = c("Hidden Units (size)", "Weight Decay (λ)", "Belum Konvergen", "CV RMSE", "CV MAE", "CV R²", "CV MAPE (%)"),
+  page_len = 16,
+  caption = "Tabel A3. Seluruh 16 Kombinasi Grid Search 5-Fold CV untuk Shallow Neural Network (5-Seed Ensemble)"
+)
+```
+
+### Lampiran C. Informasi Sesi (`sessionInfo`)
+
+```{r lampiran-session}
+sessionInfo()
+```
+
+### Lampiran D. Tautan Luaran Proyek dan Ringkasan Kontribusi Anggota
+
+```{r lampiran-kontribusi, echo=FALSE}
+kontrib_df <- data.frame(
+  Komponen = c(
+    "Dashboard Interaktif (Offline)",
+    "Skrip R & Panduan Portabel",
+    "Zhafran Fakhry Sani (140610240066)",
+    "Aulia Khoirunnisa (140610240067)",
+    "Anggun Vriska Damayanti (140610240071)",
+    "Gregorius Adiyatma Pradana (140610240065)",
+    "Chelsea Violeta Hernathan (140610240074)",
+    "Kevin Pranandika Saputra Sejati (140610240089)",
+    "Siti Khalilah (140610240062)"
+  ),
+  Keterangan = c(
+    "dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html",
+    "Syntax dan Data/analisis_kemiskinan_SVR_NN.R & Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf",
+    "Perumusan masalah, penyusunan latar belakang konteks global World Bank, dan penyelarasan target SDGs",
+    "Tinjauan pustaka kemiskinan multidimensi, studi terdahulu ML, serta validasi daftar pustaka dan DOI",
+    "Audit kualitas data 514 wilayah, deteksi pencilan IQR, analisis korelasi, dan diagnosis VIF",
+    "Akuisisi data BPS/FSVA/World Bank, pemodelan SVR & NN di R, pemetaan 514 wilayah, dan perancangan dashboard",
+    "Evaluasi 5-Fold Stratified CV, uji Bootstrap CI dan paired Wilcoxon, serta analisis Permutation Feature Importance",
+    "Analisis residual, identifikasi anomali positif dan negatif, uji Moran's I, serta pembahasan keterbatasan",
+    "Sintesis kesimpulan dan saran, penyusunan kamus data, penataan tata letak laporan, serta bahan presentasi"
+  ),
+  stringsAsFactors = FALSE
+)
+
+paper_table(
+  kontrib_df,
+  caption = "Tabel A4. Tautan Luaran Proyek dan Ringkasan Kontribusi Anggota Kelompok 2",
+  align = c("l", "l"),
+  note = "Kelompok 2 — Mata Kuliah Data Mining Kelas C, S-1 Statistika FMIPA Universitas Padjadjaran (Dosen Pengampu: Sinta Septi Pangastuti, S.Si., M.Stat)."
+)
+```

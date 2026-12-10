@@ -1,0 +1,14 @@
+iso3,country,group,year_umic,pov_830_umic,year_lmic,pov_420_lmic,year_extreme,pov_300_extreme,year_national,pov_national
+IND,India,South Asia / LMIC,2023,80.0,2023,16.1,2023,2.6,,
+IDN,Indonesia,ASEAN / UMIC,2025,64.1,2025,15.5,2025,3.7,2025,8.5
+ZAF,South Africa,G20 / UMIC,2022,59.6,2022,30.2,2022,17.4,2022,37.9
+PHL,Philippines,ASEAN / LMIC,2023,58.7,2023,16.9,2023,5.3,2025,9.7
+WLD,World,Global Benchmark,2024,46.2,2024,18.2,2024,10.1,,
+EAS,East Asia & Pacific,Regional Benchmark,2024,26.4,2024,5.5,2024,2.0,,
+VNM,Vietnam,ASEAN / LMIC,2022,21.5,2022,4.2,2022,1.6,2022,4.2
+MEX,Mexico,G20 / UMIC,2024,21.4,2024,4.1,2024,1.6,2024,29.6
+CHN,China,East Asia / UMIC,2022,21.3,2022,0.5,2022,0.0,2020,0.0
+BRA,Brazil,G20 / UMIC,2024,20.6,2024,6.2,2024,3.0,,
+THA,Thailand,ASEAN / UMIC,2024,11.7,2024,0.2,2024,0.0,2022,5.4
+TUR,Turkiye,G20 / UMIC,2023,4.1,2023,0.4,2023,0.2,2024,13.0
+MYS,Malaysia,ASEAN / UMIC,2021,2.9,2021,0.1,2021,0.0,2023,5.1
