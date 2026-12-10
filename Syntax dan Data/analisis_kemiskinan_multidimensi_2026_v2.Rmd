@@ -1144,7 +1144,7 @@ cat(sprintf(
 <span class="hero-badge badge-light">UAS Data Mining</span>
 </div>
 <div class="hero-title">Pemodelan dan Pemetaan Kemiskinan Multidimensi 514 Kabupaten/Kota di Indonesia Tahun 2026: Perbandingan SVR dan Neural Network</div>
-<p class="hero-meta"><strong>Penulis:</strong> [NAMA] ([NPM]) &nbsp;·&nbsp; <strong>Kelas:</strong> [KELAS] &nbsp;·&nbsp; <strong>Mata Kuliah:</strong> Data Mining (S1 Statistika, FMIPA Universitas Padjadjaran)<br/><strong>Cakupan:</strong> %d Wilayah (%d Kabupaten, %d Kota) &nbsp;·&nbsp; <strong>Sumber:</strong> BPS Pusat 2026, FSVA Bapanas 2026, &amp; World Bank (2021 PPP)</p>
+<p class="hero-meta"><strong>Penulis:</strong> Kelompok 2 (7 Anggota) &nbsp;·&nbsp; <strong>Kelas:</strong> C &nbsp;·&nbsp; <strong>Mata Kuliah:</strong> Data Mining (S1 Statistika, FMIPA Universitas Padjadjaran)<br/><strong>Dosen Pengampu:</strong> Sinta Septi Pangastuti, S.Si., M.Stat &nbsp;·&nbsp; <strong>Cakupan:</strong> %d Wilayah (%d Kabupaten, %d Kota) &nbsp;·&nbsp; <strong>Sumber:</strong> BPS Pusat 2026, FSVA Bapanas 2026, &amp; World Bank (2021 PPP)</p>
 </div>\n',
   nrow(df), sum(df$tipe == "Kabupaten"), sum(df$tipe == "Kota")
 ))
