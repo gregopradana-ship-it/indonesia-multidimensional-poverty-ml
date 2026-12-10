@@ -2,11 +2,11 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Analisis *machine learning* menyeluruh (*end-to-end*) di R untuk memprediksi dan memetakan kemiskinan multidimensi (`p0_miskin`) pada seluruh **514 kabupaten/kota** di Indonesia (416 kabupaten dan 98 kota di 38 provinsi) tahun 2026. Lima indikator non-moneter resmi dari Badan Pusat Statistik (BPS) dan *Food Security and Vulnerability Atlas* (FSVA, Badan Pangan Nasional) dimodelkan menggunakan *Support Vector Regression* (kernel RBF dan linear), *Shallow Neural Network*, dan *Deep Neural Network* terhadap *baseline* OLS dan *Null Model*, selaras dengan **SDG 1 (Target 1.1 & 1.2)** serta **SDG 2 (Target 2.1.1 & 2.2)**. Repositori ini memuat skrip R mandiri, laporan R Markdown lengkap (sumber dan HTML), laporan penelitian PDF 47 halaman, dataset bersih, dan dashboard interaktif tujuh tampilan berbasis D3.
+Analisis *machine learning* menyeluruh (*end-to-end*) di R untuk memprediksi dan memetakan kemiskinan multidimensi (`p0_miskin`) pada seluruh **514 kabupaten/kota** di Indonesia (416 kabupaten dan 98 kota di 38 provinsi) tahun 2026. Lima indikator non-moneter resmi dari Badan Pusat Statistik (BPS) dan *Food Security and Vulnerability Atlas* (FSVA, Badan Pangan Nasional) dimodelkan menggunakan *Support Vector Regression* (kernel RBF dan linear), *Shallow Neural Network*, dan *Deep Neural Network* terhadap *baseline* OLS dan *Null Model*, selaras dengan **SDG 1 (Target 1.1 & 1.2)** serta **SDG 2 (Target 2.1.1 & 2.2)**. Repositori ini memuat skrip R mandiri, laporan R Markdown lengkap (sumber dan HTML), laporan penelitian PDF 49 halaman, dataset bersih, dan dashboard interaktif tujuh tampilan berbasis D3.
 
 - **Dashboard interaktif:** https://gregopradana-ship-it.github.io/indonesia-multidimensional-poverty-ml/ (disajikan dari [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html))
 - **Laporan R Markdown (HTML daring):** https://gregopradana-ship-it.github.io/indonesia-multidimensional-poverty-ml/Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html
-- **Laporan penelitian lengkap (PDF, 47 halaman):** [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf)
+- **Laporan penelitian lengkap (PDF, 49 halaman):** [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf)
 - **Panduan penggunaan Syntax R & Rmd (PDF):** [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf)
 
 ## Temuan utama
@@ -115,7 +115,7 @@ Lihat [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%2
 |---|---|
 | [`index.html`](index.html) | Halaman masuk GitHub Pages (mengarahkan ke dashboard mandiri) |
 | [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html) | Dashboard interaktif 7 tampilan 100% *offline* (D3.js + TopoJSON) |
-| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Laporan penelitian lengkap 47 halaman (PDF) |
+| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Laporan penelitian lengkap 49 halaman (PDF) |
 | [`assets/`](assets/) | Pratinjau visual dashboard, R Markdown, peta, dan grafik utama |
 | [`Syntax dan Data/analisis_kemiskinan_SVR_NN.R`](Syntax%20dan%20Data/analisis_kemiskinan_SVR_NN.R) | Skrip R *end-to-end* portabel (Console + 12 Plots, tanpa tulis CSV) |
 | [`Syntax dan Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd), [`.html`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html) | Laporan R Markdown interaktif beserta HTML siap buka |

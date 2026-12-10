@@ -1200,14 +1200,14 @@ Untuk menjaga keterulangan hasil (*reproducibility*), ekstrak seluruh folder `Sy
 ```text
 Syntax dan Data/
 ├── Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf        # Panduan lengkap + troubleshooting
+├── README.txt                                     # Ringkasan langkah cepat
 ├── install_packages.R                             # Skrip sekali jalan untuk instalasi paket R
 ├── analisis_kemiskinan_SVR_NN.R                   # Skrip R end-to-end (Console + 12 Plots)
 ├── analisis_kemiskinan_multidimensi_2026_v2.Rmd   # Berkas utama R Markdown ini
+├── analisis_kemiskinan_multidimensi_2026_v2.html  # Hasil render HTML interaktif siap buka
 ├── dataset_kemiskinan_multidimensi_2026_clean.csv # Dataset final siap model (514 kab/kota, 2026)
 ├── data/
 │   ├── raw/
-│   │   ├── bps_kabkota_2026.csv                   # Data mentah BPS 2026 (ID 621, 415, 2206)
-│   │   ├── bps_metadata.json                      # Metadata resmi tabel BPS
 │   │   └── fsva_map_2026_level1.json              # Peta TopoJSON 514 kab/kota + atribut FSVA 2026
 │   └── processed/
 │       ├── master_bps_fsva_2026_full.csv          # Gabungan BPS + FSVA (untuk validasi silang p0 vs fsva)
