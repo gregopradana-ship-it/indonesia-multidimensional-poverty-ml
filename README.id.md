@@ -48,7 +48,7 @@ Dashboard mandiri (`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.htm
 
 **Kontrol global (bilah atas & rail navigasi)**
 - **Pencarian (`⌘K` / `Ctrl+K` atau `/`):** ketik nama kabupaten/kota untuk langsung melompat ke wilayah tersebut di peta dan membuka panel detailnya.
-- **Reset filter & toggle tema:** mengembalikan seluruh filter provinsi/kawasan dan berpindah antara tema gelap (*obsidian glassmorphism*) dan tema terang.
+- **Reset filter, bahasa (`ID / EN`), & toggle tema:** mengembalikan seluruh filter provinsi/kawasan; berpindah langsung antara Bahasa Indonesia dan English (mendukung `?lang=en` dan tersimpan otomatis di browser); serta berpindah antara tema gelap (*obsidian glassmorphism*) dan tema terang.
 - **State URL hash:** tampilan aktif, filter, dan wilayah terpilih tersimpan di URL sehingga bisa langsung dibagikan.
 
 **Tujuh tampilan**

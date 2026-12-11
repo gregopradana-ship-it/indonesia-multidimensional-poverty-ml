@@ -13,7 +13,6 @@ Rplots.pdf
 *.synctex.gz
 __pycache__/
 *.pyc
-Instruksi UAS Data Mining 2026.pdf
 laporan/*.tex
 laporan/generate_figures.R
 laporan/gambar/

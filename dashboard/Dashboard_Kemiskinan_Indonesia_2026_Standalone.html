@@ -639,6 +639,49 @@ svg text {
   flex-wrap: nowrap;
 }
 
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--rule-strong);
+  background: var(--t3-bg);
+  gap: 2px;
+}
+
+.lang-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  min-height: 30px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: calc(var(--r-ctrl) - 2px);
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.lang-btn:hover {
+  color: var(--ink-primary);
+}
+
+.lang-btn.is-active {
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+
+html[data-theme="light"] .lang-btn.is-active {
+  background: rgba(217, 119, 6, 0.14);
+  color: #9A3412;
+  box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35);
+}
+
 /* ==========================================================================
    Buttons, Controls & Segmented Switches
    ========================================================================== */
@@ -3878,6 +3921,10 @@ html[data-theme="light"] .sdg-badge {
         <button type="button" class="btn btn-sm" id="reset-filters-btn" aria-label="Reset semua filter wilayah">
           Reset filter
         </button>
+        <div class="lang-switch" id="lang-switch" role="group" aria-label="Pilih bahasa / Switch language">
+          <button type="button" class="lang-btn is-active" data-lang="id" aria-pressed="true" title="Bahasa Indonesia">ID</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" title="English">EN</button>
+        </div>
         <button type="button" class="btn btn-icon" id="theme-toggle-btn" aria-label="Beralih ke mode terang" title="Ganti tema gelap atau terang">
           <svg id="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="8" y="8" width="8" height="8"/>
@@ -4286,7 +4333,7 @@ html[data-theme="light"] .sdg-badge {
         <article class="view-panel glass-t2" aria-labelledby="ml-eval-title">
           <div class="panel-head">
             <div>
-              <h2 class="panel-title" id="ml-eval-title">Perbandingan lima model</h2>
+              <h2 class="panel-title" id="ml-eval-title">Perbandingan enam model</h2>
               <p class="panel-subtitle" id="ml-eval-subtitle">RMSE adalah rata-rata selisih prediksi dengan data sebenarnya, jadi semakin kecil semakin baik. Model terbaik dipilih dari Test RMSE terendah.</p>
             </div>
             <span class="status-tag is-pass" id="ml-best-tag">Memuat model terbaik...</span>
@@ -4373,7 +4420,7 @@ html[data-theme="light"] .sdg-badge {
         <div class="view-head">
           <div class="view-head-text">
             <div class="view-eyebrow-row">
-              <div class="view-eyebrow">05 · PEMETAAN SPASIAL</div>
+              <div class="view-eyebrow">05 · PEMETAAN WILAYAH</div>
               <span class="live-pill">514 Poligon · 8 Layer</span>
             </div>
             <h1 class="view-title" id="v5-title">Peta kemiskinan 514 kabupaten/kota</h1>
@@ -8377,6 +8424,365 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  /* ========================================================================
+     12b. Bilingual Engine (ID / EN)
+     ======================================================================== */
+  const I18N_EXACT = {
+    'Ringkasan': 'Overview',
+    'Global': 'Global',
+    'Data': 'Data',
+    'Model': 'Models',
+    'Peta': 'Map',
+    'Wilayah': 'Regions',
+    'Kesimpulan': 'Conclusion',
+
+    'Data 2026, BPS dan FSVA': '2026 Data, BPS & FSVA',
+    'Reset filter': 'Reset filters',
+    'Salin tautan': 'Copy link',
+    'Unduh CSV': 'Export CSV',
+    'Cetak / PDF': 'Print / PDF',
+    'Buka peta': 'Open map',
+    'Buka peta 514 wilayah': 'Open 514-region map',
+    'Fokus Indonesia': 'Focus Indonesia',
+    'Reset': 'Reset',
+    'Tutup': 'Close',
+    'Lihat detail': 'View details',
+
+    '01 · RINGKASAN EKSEKUTIF': '01 · EXECUTIVE OVERVIEW',
+    '02 · KONTEKS GLOBAL': '02 · GLOBAL CONTEXT',
+    '03 · AUDIT & EKSPLORASI': '03 · AUDIT & EXPLORATION',
+    '04 · EVALUASI MODEL': '04 · MODEL EVALUATION',
+    '05 · PEMETAAN WILAYAH': '05 · REGIONAL MAPPING',
+    '06 · REKAPITULASI WILAYAH': '06 · REGIONAL SUMMARY',
+    '07 · SINTESIS & KESIMPULAN': '07 · SYNTHESIS & CONCLUSION',
+    'Kemiskinan multidimensi di 514 kabupaten/kota Indonesia, 2026': 'Multidimensional poverty across 514 Indonesian regencies & cities, 2026',
+    'Kemiskinan multidimensi di 514 kabupaten/kota': 'Multidimensional poverty across 514 regencies & cities',
+    'Kemiskinan multidimensi di': 'Multidimensional poverty across',
+    '514 kabupaten/kota': '514 regencies & cities',
+    'Indonesia, 2026': 'in Indonesia, 2026',
+    'Baseline Linear': 'Linear Baseline',
+    'Baseline Rata-rata Latih': 'Train Mean Baseline',
+    'Baseline Linear (OLS - Referensi)': 'Linear Baseline (OLS - Reference)',
+    'Dihitung langsung dari seluruh 514 kabupaten/kota Indonesia tahun 2026': 'Computed directly from all 514 Indonesian regencies & cities (2026)',
+    'Kemiskinan Indonesia dibanding negara lain': 'Indonesia poverty in global context',
+    'Kualitas data dan hubungan antar-indikator': 'Data quality and indicator relationships',
+    'Seberapa akurat model memprediksi kemiskinan': 'How accurately models predict poverty',
+    'Peta kemiskinan 514 kabupaten/kota': 'Poverty map of 514 regencies & cities',
+    'Ringkasan per kawasan, provinsi, dan kabupaten/kota': 'Summary by region, province, and district',
+    'Kesimpulan dan batasan penelitian': 'Conclusions and study limitations',
+
+    '162 ekonomi dibandingkan pada tiga ambang kemiskinan World Bank (2021 PPP): $8,30, $4,20, dan $3,00 per hari.': '162 economies compared across three World Bank poverty thresholds (2021 PPP): $8.30, $4.20, and $3.00 per day.',
+    'Pemeriksaan integritas data 514 wilayah, korelasi antar-indikator, dan rancangan pembagian data latih dan uji.': 'Data integrity audit across 514 regions, inter-indicator correlations, and stratified train-test split design.',
+    'Enam konfigurasi model diuji dengan validasi silang 5 lipatan dan data uji terpisah: SVR RBF, Deep NN, Shallow NN, SVR Linear, OLS, dan Null Model.': 'Six model configurations evaluated with 5-fold stratified CV and held-out test set: SVR RBF, Deep NN, Shallow NN, SVR Linear, OLS, and Null Model.',
+    'Filter berlaku untuk semua tampilan. Klik sebuah wilayah di peta untuk melihat detailnya.': 'Filters apply globally across all views. Click any region on the map to inspect its details.',
+    'Bandingkan kemiskinan aktual, prediksi model, residual, dan lima indikator di seluruh Indonesia.': 'Compare actual poverty, model predictions, residuals, and all five indicators across Indonesia.',
+    'Temuan dari data 2026, batasan metode, rekomendasi, dan sumber data.': '2026 findings, methodological limitations, policy recommendations, and official data sources.',
+
+    'SDG 1 · Tanpa Kemiskinan': 'SDG 1 · No Poverty',
+    'Target 1.1 (Global) & 1.2 (P0 Nasional)': 'Target 1.1 (Global) & 1.2 (National P0)',
+    'SDG 2 · Tanpa Kelaparan': 'SDG 2 · Zero Hunger',
+    'Irisan Target 2.1.1 (PoU) & 2.2 (Stunting)': 'Overlap: Target 2.1.1 (PoU) & 2.2 (Stunting)',
+
+    'Rata-rata P0 514 wilayah (tak berbobot)': 'Unweighted mean P0 (514 regions)',
+    'Model paling akurat': 'Lowest-error model',
+    'Prediktor dominan': 'Top predictor',
+    'Kemiskinan global ($8,30)': 'Global poverty ($8.30 UMIC)',
+    'Harapan Hidup': 'Life Expectancy',
+    'Lama Sekolah': 'Years of Schooling',
+    'Tanpa Air Bersih': 'No Clean Water',
+    'Pangan (PoU)': 'Undernourishment (PoU)',
+
+    'Empat temuan utama': 'Four key findings',
+    'Peta dunia: di mana posisi Indonesia': 'World map: where Indonesia stands',
+    'Indonesia, dunia, dan negara mitra': 'Indonesia, world, and peer economies',
+    'Tren kemiskinan 2015 sampai 2025': 'Poverty trend, 2015 to 2025',
+    'Data lengkap 162 ekonomi': 'Complete 162-economy table',
+    'Kualitas dan ringkasan data': 'Data quality & descriptive summary',
+    'Pola hubungan antar-indikator': 'Indicator correlation & regional spread',
+    'Indikator dan kemiskinan (P0)': 'Indicators vs poverty (P0)',
+    'Pembagian data latih dan uji': 'Stratified train-test split',
+    'Perbandingan enam model': 'Six-model comparison',
+    'Test RMSE tiap model (lebih kecil lebih baik)': 'Test RMSE by model (lower is better)',
+    'Prediksi dibanding data sebenarnya': 'Predicted vs actual diagnostics',
+    'Aktual dan prediksi': 'Actual vs predicted',
+    'Selisih prediksi (residual)': 'Prediction residuals',
+    'Indikator yang paling berpengaruh': 'Most influential predictors',
+    'Sebaran kemiskinan (P0) menurut wilayah': 'Regional poverty distribution (P0)',
+    'Wilayah yang paling melenceng dari prediksi': 'Largest model anomalies',
+    'Lebih miskin dari prediksi': 'Poorer than predicted (+)',
+    'Lebih baik dari prediksi': 'Better than predicted (−)',
+    'Simulasi perubahan lima indikator': 'What-if indicator simulator',
+    'Enam kawasan': 'Six major regions',
+    'Peringkat kabupaten/kota': 'Regency & city rankings',
+    'Kesenjangan di dalam provinsi': 'Within-province disparity',
+    'Daftar wilayah': 'Master region directory',
+    'Apa yang bisa disimpulkan': 'Key conclusions',
+    'Batasan penelitian': 'Study limitations',
+    'Rekomendasi': 'Policy recommendations',
+    'Kamus data dan sumber': 'Data dictionary & sources',
+    'Detail wilayah': 'Region details',
+
+    'Angka berubah mengikuti filter wilayah yang aktif': 'Figures update live with active region filters',
+    'Arahkan kursor ke sebuah negara untuk melihat angkanya. Garis amber menandai Indonesia.': 'Hover over any country to inspect its rate. Amber outline marks Indonesia.',
+    'Persentase penduduk di bawah $8,30 per hari (2021 PPP)': 'Share of population below $8.30/day (2021 PPP)',
+    'Garis Indonesia dibandingkan dengan dunia, Asia Timur dan Pasifik, Thailand, Malaysia, Tiongkok, dan Vietnam.': 'Indonesia compared with World, East Asia & Pacific, Thailand, Malaysia, China, and Vietnam.',
+    'Cari negara, saring menurut kawasan, urutkan kolom, atau unduh CSV.': 'Search economies, filter by region, sort columns, or export CSV.',
+    'Delapan pemeriksaan data dan statistik enam variabel, dihitung langsung dari 514 wilayah.': 'Eight integrity checks and descriptive statistics across six variables from 514 regions.',
+    'Mengikuti filter wilayah. Klik sel pada matriks untuk mengganti pasangan variabel di grafik sebar.': 'Follows active filters. Click any heatmap cell to switch the scatter plot indicator.',
+    'Mendekati 1 atau -1 berarti hubungan kuat; mendekati 0 berarti lemah.': 'Values near 1 or −1 indicate strong correlation; near 0 indicates weak correlation.',
+    'Kotak menunjukkan Q1–Q3, garis tengah adalah median, dan whisker menjangkau min–maks.': 'Box spans Q1–Q3, center line is median, whiskers extend to min–max.',
+    'Seret untuk menyorot wilayah di peta. Klik sebuah titik untuk melihat detail wilayahnya.': 'Drag to brush-highlight regions on the map. Click any dot to open region details.',
+    'Data dibagi 80:20 dengan proporsi enam kawasan terjaga, lalu divalidasi silang 5 lipatan. Standardisasi z-score dihitung terpisah di tiap lipatan latih agar tidak terjadi kebocoran data.': 'Stratified 80:20 split across six regions with 5-fold CV. Z-score scaling is fit strictly inside each training fold to prevent data leakage.',
+    'RMSE adalah rata-rata selisih prediksi dengan data sebenarnya, jadi semakin kecil semakin baik. Model terbaik dipilih dari Test RMSE terendah.': 'RMSE measures root-mean-squared error in percentage points (lower is better). Lowest Test RMSE selects the reference model.',
+    'Titik yang dekat dengan garis putus-putus berarti prediksi mendekati data sebenarnya. Klik titik untuk melihat wilayahnya.': 'Points near the dashed ideal line indicate accurate predictions. Click a dot for details.',
+    'Nilai positif berarti kemiskinan aktual lebih tinggi daripada perkiraan model': 'Positive values mean actual poverty exceeds model prediction',
+    'Nilai satu indikator diacak, lalu dilihat seberapa besar RMSE naik. Semakin besar kenaikannya, semakin penting indikator itu bagi model terbaik.': 'Each indicator is shuffled 50 times on the test set; larger RMSE increases signal higher importance.',
+    'Longgarkan salah satu filter, atau reset untuk kembali ke 514 wilayah.': 'Loosen a filter or click Reset filters to restore all 514 regions.',
+    'Warna memakai skala kuantil nasional yang sama di semua filter. Klik wilayah untuk melihat detail.': 'Colors use fixed national quantiles across filters. Click any region to inspect details.',
+    'Residual adalah P0 aktual dikurangi prediksi, dalam poin persentase (pp). Klik sebuah baris untuk menyorotnya di peta.': 'Residual equals actual minus predicted P0 (pp). Click any row to highlight it on the map.',
+    'Geser indikator untuk melihat perkiraan P0. Hasil memakai koefisien OLS dan hanya menunjukkan keterkaitan, bukan sebab-akibat, dan bukan keluaran model terbaik SVR.': 'Drag sliders to estimate P0 using client-side OLS reference coefficients. Associative only—not causal and not SVR output.',
+    'Rata-rata dan median P0 aktual, prediksi model terbaik, residual, dan tiga indikator utama.': 'Mean and median actual P0, best-model prediction, residual, and three core indicators.',
+    'Garis putus-putus menandai median nasional; klik batang untuk membuka detail': 'Dashed line marks national median; click any bar to open details',
+    'Rentang terendah sampai tertinggi, kuartil Q1 sampai Q3, dan median P0. Klik nama provinsi untuk memfilter seluruh dashboard.': 'Min–max range, Q1–Q3 box, and median P0. Click a province name to filter the entire dashboard.',
+    'Klik baris kabupaten/kota untuk membuka petanya. Klik judul kolom untuk mengurutkan.': 'Click any district row to jump to its map polygon. Click column headers to sort.',
+    'Angka di sini dihitung dari data yang sama dengan tabel evaluasi.': 'Figures below are computed directly from the same evaluation bundle.',
+    'Peran tiap variabel, dimensi SDG, satuan, dan portal penyedia data.': 'Variable role, SDG dimension, unit, and official data portal.',
+    'Pilih kabupaten/kota dari peta atau pencarian': 'Select a regency or city from the map or search bar',
+
+    'UMIC $8,30': 'UMIC $8.30',
+    'LMIC $4,20': 'LMIC $4.20',
+    'Ekstrem $3,00': 'Extreme $3.00',
+    'Nasional': 'National',
+    '$8,30 UMIC': '$8.30 UMIC',
+    '$4,20 LMIC': '$4.20 LMIC',
+    '$3,00 Ekstrem': '$3.00 Extreme',
+    'SVR (Top-6 dari 60)': 'SVR (Top 6 of 60)',
+    'Shallow NN (Top-6 dari 16)': 'Shallow NN (Top 6 of 16)',
+    'Deep NN (8 dari 8)': 'Deep NN (All 8)',
+    'Data Uji': 'Test Set',
+    'Semua (514)': 'All (514)',
+    'Semua': 'All',
+    'Kabupaten': 'Regency',
+    'Kota': 'City',
+    'P0 aktual': 'Actual P0',
+    'Prediksi model': 'Model prediction',
+    'Residual': 'Residual',
+    'Tertinggi': 'Highest',
+    'Terendah': 'Lowest',
+    '514 Kabupaten/Kota': '514 Regencies/Cities',
+    '38 Provinsi': '38 Provinces',
+
+    'Lolos': 'Pass',
+    'Periksa': 'Review',
+    'Terbaik': 'Best',
+    'Negara': 'Economy',
+    'Kawasan': 'Region',
+    'Kelompok': 'Income Group',
+    'Tahun': 'Year',
+    'Pemeriksaan': 'Check',
+    'Hasil': 'Result',
+    'Status': 'Status',
+    'Variabel': 'Variable',
+    'Indikator': 'Indicator',
+    'Provinsi': 'Province',
+    'Kabupaten/Kota': 'Regency/City',
+    'Tipe': 'Type',
+    'Aktual': 'Actual',
+    'Prediksi': 'Predicted',
+    'Peringkat': 'Rank',
+    'Satuan': 'Unit',
+    'Peran': 'Role',
+    'Sumber': 'Source',
+    'Dimensi': 'Dimension',
+    'Model dan Konfigurasi': 'Model & Configuration',
+    'Lihat hasil tiap lipatan dan tabel penyetelan parameter (tuning)': 'View 5-fold breakdown and hyperparameter tuning grids'
+  };
+
+  const I18N_PATTERNS = [
+    [/(\d+)\s*\/\s*(\d+)\s*kab\/kota/gi, '$1 / $2 regions'],
+    [/(\d+)\s*\/\s*(\d+)\s*wilayah aktif/gi, '$1 / $2 active regions'],
+    [/Perbandingan akhir (\d+) model pada 5-Fold CV dan data uji \(n = (\d+)\)/gi, 'Final $1-model comparison on 5-Fold CV & test set (n = $2)'],
+    [/Terbaik:\s*(.+?)\s*\(RMSE\s*([0-9,\.]+)\s*pp\)/gi, 'Lowest RMSE: $1 ($2 pp)'],
+    [/Cakupan (\d+) wilayah \((\d+) kabupaten dan (\d+) kota di (\d+) provinsi\) berbasis data resmi BPS 2026, FSVA Bapanas 2026, dan World Bank 2021 PPP\./gi,
+     'Coverage of $1 regions ($2 regencies and $3 cities across $4 provinces) from official BPS 2026, FSVA Bapanas 2026, and World Bank 2021 PPP data.'],
+    [/Median ([0-9,\.]+%) · Rentang ([0-9,\.]+%[–-][0-9,\.]+%)/gi, 'Median $1 · Range $2'],
+    [/Dunia ([0-9,\.]+%) · Nasional ([0-9,\.]+%)/gi, 'World $1 · National $2'],
+    [/Pangsa ([0-9,\.]+%)/gi, 'Share $1'],
+    [/Disparitas kabupaten vs kota/gi, 'Regency vs city disparity'],
+    [/Kontras antar-kawasan/gi, 'Inter-regional contrast'],
+    [/Kesenjangan dalam provinsi/gi, 'Within-province gap'],
+    [/Anomali model terbesar/gi, 'Largest model anomalies'],
+    [/Rata-rata kabupaten \(([0-9,\.]+%)\) hampir dua kali lipat kota \(([0-9,\.]+%)\)/gi, 'Regency mean ($1) is nearly double the city mean ($2)'],
+    [/Median tertinggi di ([^,]+) \(([0-9,\.]+%)\), terendah di ([^,]+) \(([0-9,\.]+%)\)/gi, 'Highest median in $1 ($2), lowest in $3 ($4)'],
+    [/Rentang terlebar di ([^(]+) \(([0-9,\.]+%) sampai ([0-9,\.]+%) pada (\d+) wilayah\)/gi, 'Widest range in $1 ($2 to $3 across $4 regions)'],
+    [/Peringkat Kelompok UMIC/gi, 'UMIC Group Rank'],
+    [/Rata-rata Dunia/gi, 'World Average'],
+    [/Asia Timur dan Pasifik/gi, 'East Asia & Pacific'],
+    [/([0-9,\.]+%) negara UMIC \((\d+) negara\) lebih rendah dari Indonesia/gi, '$1 of UMIC economies ($2 countries) sit lower than Indonesia'],
+    [/Indonesia \+([0-9,\.]+) pp dibanding dunia/gi, 'Indonesia +$1 pp above world average'],
+    [/Indonesia \+([0-9,\.]+) pp dibanding kawasan/gi, 'Indonesia +$1 pp above regional average'],
+    [/Peringkat #(\d+) dari (\d+)/gi, 'Rank #$1 of $2'],
+    [/Lebih rendah \(lebih baik\)/gi, 'Lower (better)'],
+    [/Lebih tinggi \(lebih rentan\)/gi, 'Higher (more vulnerable)'],
+    [/Lebih rendah \(lebih miskin\)/gi, 'Lower (poorer)'],
+    [/Lebih tinggi \(lebih baik\)/gi, 'Higher (better)'],
+    [/Kembali ke rata-rata nasional/gi, 'Reset to national average'],
+    [/Perkiraan P0 simulasi/gi, 'Simulated P0 estimate'],
+    [/Selisih terhadap aktual/gi, 'Change vs actual'],
+    [/Perkiraan linear OLS, bukan prediksi model SVR/gi, 'Linear OLS estimate, not SVR prediction'],
+    [/Wilayah terpilih/gi, 'Selected region'],
+    [/Peringkat nasional/gi, 'National rank'],
+    [/Peringkat provinsi/gi, 'Province rank'],
+    [/Mode terang diaktifkan/gi, 'Light theme enabled'],
+    [/Mode gelap diaktifkan/gi, 'Dark theme enabled'],
+    [/Tautan disalin ke clipboard/gi, 'Link copied to clipboard'],
+    [/Filter dikembalikan ke 514 wilayah/gi, 'Filters reset to all 514 regions'],
+    [/Data CSV berhasil diunduh/gi, 'CSV exported successfully'],
+    [/Semua provinsi \((\d+)\)/gi, 'All provinces ($1)'],
+    [/Semua kawasan/gi, 'All regions'],
+    [/Indikator X:/gi, 'X Indicator:'],
+    [/Variabel:/gi, 'Variable:'],
+    [/Tampilkan:/gi, 'Show:'],
+    [/Tipe wilayah:/gi, 'Region type:'],
+    [/Rentang P0:/gi, 'P0 range:'],
+    [/Provinsi:/gi, 'Province:'],
+    [/Kawasan:/gi, 'Region:'],
+    [/Halaman (\d+) dari (\d+)/gi, 'Page $1 of $2'],
+    [/Menampilkan (\d+)–(\d+) dari (\d+)/gi, 'Showing $1–$2 of $3'],
+    [/Sebelumnya/gi, 'Previous'],
+    [/Berikutnya/gi, 'Next'],
+    [/Baseline Linear \(OLS [—-] Referensi\)/gi, 'Linear Baseline (OLS - Reference)'],
+    [/Baseline Rata-rata Latih \(Null Model\)/gi, 'Train Mean Baseline (Null Model)'],
+    [/Catatan MAPE: Nilai MAPE terlihat besar \(([0-9,\.]+%) pada model terbaik\) karena pembagi P0 di kota-kota berpenduduk miskin rendah sangat kecil \(mulai ([0-9,\.]+%)\), sehingga selisih 1 pp menghasilkan galat persentase relatif besar\. Evaluasi utama menggunakan RMSE dan MAE \(satuan pp\)\./gi,
+     'MAPE note: MAPE appears high ($1 for the best model) because low-poverty cities have small P0 denominators (down to $2), so a 1 pp difference creates a large relative percentage error. Primary evaluation uses RMSE and MAE (in pp).'],
+    [/Rata-rata P0 kabupaten/gi, 'Regency mean P0'],
+    [/lebih tinggi daripada kota/gi, 'higher than cities'],
+    [/sekitar/gi, 'about'],
+    [/kali lebih besar/gi, 'times higher'],
+    [/Median tertinggi di/gi, 'Highest median in'],
+    [/dan terendah di/gi, 'and lowest in']
+  ];
+
+  let currentLang = 'id';
+  let i18nObserver = null;
+  let i18nTimer = null;
+
+  function translateTextString(str) {
+    if (!str || !str.trim()) return str;
+    const trimmed = str.trim();
+    if (I18N_EXACT[trimmed]) {
+      return str.replace(trimmed, I18N_EXACT[trimmed]);
+    }
+    let out = str;
+    for (let i = 0; i < I18N_PATTERNS.length; i++) {
+      out = out.replace(I18N_PATTERNS[i][0], I18N_PATTERNS[i][1]);
+    }
+    return out;
+  }
+
+  function applyEnglishToTree(root) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        const tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return NodeFilter.FILTER_REJECT;
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((n) => {
+      if (n._idOrig === undefined) n._idOrig = n.nodeValue;
+      const tr = translateTextString(n._idOrig);
+      if (tr !== n.nodeValue) n.nodeValue = tr;
+    });
+
+    root.querySelectorAll?.('input[placeholder]').forEach((inp) => {
+      if (!inp.dataset.idPlaceholder) inp.dataset.idPlaceholder = inp.getAttribute('placeholder') || '';
+      const orig = inp.dataset.idPlaceholder;
+      if (orig.includes('Cari kabupaten/kota')) {
+        inp.setAttribute('placeholder', 'Search regency/city (e.g. Intan Jaya, Kota Bandung)...');
+      } else if (orig.includes('Cari negara')) {
+        inp.setAttribute('placeholder', 'Search economy...');
+      } else if (orig.includes('Cari provinsi') || orig.includes('Cari wilayah')) {
+        inp.setAttribute('placeholder', 'Search province or district...');
+      }
+    });
+  }
+
+  function restoreIndonesianTree(root) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    while (walker.nextNode()) {
+      const n = walker.currentNode;
+      if (n._idOrig !== undefined && n.nodeValue !== n._idOrig) {
+        n.nodeValue = n._idOrig;
+      }
+    }
+    root.querySelectorAll?.('input[data-id-placeholder]').forEach((inp) => {
+      inp.setAttribute('placeholder', inp.dataset.idPlaceholder);
+    });
+  }
+
+  function setLanguage(lang, announce = true) {
+    const target = lang === 'en' ? 'en' : 'id';
+    currentLang = target;
+    document.documentElement.setAttribute('lang', target);
+    try { localStorage.setItem('dashboard_lang', target); } catch (_) {}
+
+    document.querySelectorAll('#lang-switch .lang-btn').forEach((btn) => {
+      const active = btn.dataset.lang === target;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    if (i18nObserver) {
+      i18nObserver.disconnect();
+      i18nObserver = null;
+    }
+
+    if (target === 'en') {
+      document.title = 'Multidimensional Poverty Dashboard — 514 Indonesian Regencies & Cities (2026)';
+      applyEnglishToTree(document.body);
+      i18nObserver = new MutationObserver(() => {
+        if (currentLang !== 'en') return;
+        clearTimeout(i18nTimer);
+        i18nTimer = setTimeout(() => {
+          if (i18nObserver) i18nObserver.disconnect();
+          applyEnglishToTree(document.body);
+          if (currentLang === 'en' && i18nObserver) {
+            i18nObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+          }
+        }, 30);
+      });
+      i18nObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+    } else {
+      document.title = 'Kemiskinan Multidimensi 514 Kabupaten/Kota Indonesia, 2026';
+      restoreIndonesianTree(document.body);
+    }
+
+    if (announce && typeof showToast === 'function') {
+      showToast(target === 'en' ? 'Switched to English' : 'Beralih ke Bahasa Indonesia');
+    }
+  }
+
+  function initLanguageSwitcher() {
+    document.querySelectorAll('#lang-switch .lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.lang !== currentLang) setLanguage(btn.dataset.lang, true);
+      });
+    });
+    const urlLang = new URLSearchParams(window.location.search).get('lang')
+      || (window.location.hash.includes('lang=en') ? 'en' : null);
+    let saved = null;
+    try { saved = localStorage.getItem('dashboard_lang'); } catch (_) {}
+    const initial = (urlLang === 'en' || (!urlLang && saved === 'en')) ? 'en' : 'id';
+    if (initial === 'en') setLanguage('en', false);
+  }
+
   function initWebAppInteractions() {
     // 1. Search Cmd+K / Ctrl+K / "/" keyboard shortcut + Escape close + .has-query badge toggle
     const searchInput = document.getElementById('global-region-search');
@@ -8462,6 +8868,7 @@ window.addEventListener('DOMContentLoaded', () => {
   switchView(state.activeView, false, true);
   wireEvents();
   initWebAppInteractions();
+  initLanguageSwitcher();
   updateTopbarViewControls();
   initWebMotion();
 });

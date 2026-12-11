@@ -48,7 +48,7 @@ The standalone dashboard (`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standal
 
 **Global controls (top bar & navigation rail)**
 - **Search (`⌘K` / `Ctrl+K` or `/`):** type any regency or city name to jump straight to its polygon on the map and open its detail drawer.
-- **Reset filter & theme toggle:** resets all active province/region filters; switches between dark obsidian glassmorphism and light warm paper theme.
+- **Reset filter, language (`ID / EN`), & theme toggle:** resets all active province/region filters; switches live between Bahasa Indonesia and English (also supports `?lang=en`, remembered in browser storage); switches between dark obsidian glassmorphism and light warm paper theme.
 - **URL hash state:** active view, filters, and selected region persist in the URL hash for direct sharing.
 
 **Seven views**
