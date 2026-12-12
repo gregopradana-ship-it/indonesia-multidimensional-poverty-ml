@@ -1,12 +1,12 @@
-# Multidimensional Poverty Modeling & Mapping of Indonesia's 514 Regencies and Cities, 2026
+# Monetary Poverty Modeling & Mapping with Multidimensional Indicators across Indonesia's 514 Regencies and Cities, 2026
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-An end-to-end machine learning analysis in R that predicts and maps multidimensional poverty (`p0_miskin`) across all **514 regencies and cities** in Indonesia (416 regencies, 98 cities across 38 provinces) in 2026. Five official non-monetary indicators from Statistics Indonesia (BPS) and the Food Security and Vulnerability Atlas (FSVA, National Food Agency) are modeled with Support Vector Regression (RBF and linear kernels), Shallow Neural Network, and Deep Neural Network against OLS and Null baselines, aligned with **SDG 1 (Targets 1.1 & 1.2)** and **SDG 2 (Targets 2.1.1 & 2.2)**. The repository holds the standalone R script, the full R Markdown report (source and rendered HTML), the 50-page PDF research report, the dataset, and a seven-view interactive D3 dashboard.
+An end-to-end machine learning analysis in R that predicts and maps multidimensional poverty (`p0_miskin`) across all **514 regencies and cities** in Indonesia (416 regencies, 98 cities across 38 provinces) in 2026. Five official non-monetary indicators from Statistics Indonesia (BPS) and the Food Security and Vulnerability Atlas (FSVA, National Food Agency) are modeled with Support Vector Regression (RBF and linear kernels), Shallow Neural Network, and Deep Neural Network against OLS and Null baselines, aligned with **SDG 1 (Targets 1.1 & 1.2)** and **SDG 2 (Targets 2.1.1 & 2.2)**. The repository holds the standalone R script, the full R Markdown report (source and rendered HTML), the 51-page PDF research report, the dataset, and a seven-view interactive D3 dashboard.
 
 - **Interactive dashboard:** https://gregopradana-ship-it.github.io/indonesia-multidimensional-poverty-ml/ (served from [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html))
 - **Rendered R Markdown report (HTML):** https://gregopradana-ship-it.github.io/indonesia-multidimensional-poverty-ml/Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html
-- **Research report (PDF, 50 pages):** [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf)
+- **Research report (PDF, 51 pages):** [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf)
 - **R & R Markdown usage guide (PDF):** [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf)
 
 ## Key findings
@@ -133,7 +133,7 @@ See [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%20D
 |---|---|
 | [`index.html`](index.html) | GitHub Pages entry point (redirects to the standalone dashboard) |
 | [`dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html`](dashboard/Dashboard_Kemiskinan_Indonesia_2026_Standalone.html) | Offline 7-view interactive dashboard (D3.js + TopoJSON + embedded data) |
-| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Full 50-page research report (PDF) |
+| [`laporan/Laporan_UAS_Data_Mining_2026.pdf`](laporan/Laporan_UAS_Data_Mining_2026.pdf) | Full 51-page research report (PDF) |
 | [`assets/`](assets/) | Visual previews of the dashboard, R Markdown report, maps, and key figures |
 | [`Syntax dan Data/analisis_kemiskinan_SVR_NN.R`](Syntax%20dan%20Data/analisis_kemiskinan_SVR_NN.R) | Self-locating end-to-end R script (Console + 12 Plots, zero CSV output) |
 | [`Syntax dan Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.Rmd), [`.html`](Syntax%20dan%20Data/analisis_kemiskinan_multidimensi_2026_v2.html) | Interactive R Markdown report and pre-rendered HTML |
