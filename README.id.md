@@ -28,6 +28,19 @@ Analisis *machine learning* menyeluruh (*end-to-end*) di R untuk memprediksi dan
 | Baseline Linear (OLS) | — | — | 4,597 | [3,759; 5,445] | 3,477 | 0,405 | 48,25% |
 | Baseline Rata-rata Latih (Null Model) | — | — | 5,994 | [5,116; 6,937] | 4,691 | −0,011 | 66,43% |
 
+### 95% CI Selisih RMSE (Berpasangan & Terklaster Provinsi) dan LOPO-CV 38 Provinsi (`n = 514`)
+
+| Model | $\Delta\text{RMSE}$ Uji (vs SVR RBF) | 95% Paired CI | 95% Cluster Prov. CI | LOPO RMSE (pp) | LOPO MAE (pp) | LOPO R² |
+|---|---:|---:|---:|---:|---:|---:|
+| **SVR RBF** | **Acuan (0,000)** | **—** | **—** | **4,398** | **3,132** | **0,567** |
+| Deep NN | +0,181 | [+0,017; +0,340] | [+0,015; +0,350] | 4,452 | 3,170 | 0,557 |
+| OLS (Linear) | +0,481 | [+0,233; +0,720] | [+0,180; +0,738] | 4,514 | 3,310 | 0,544 |
+| SVR Linear | +0,284 | [+0,029; +0,545] | [+0,001; +0,645] | 4,515 | 3,302 | 0,544 |
+| Shallow NN | +0,246 | [+0,090; +0,400] | [+0,039; +0,457] | 4,584 | 3,243 | 0,530 |
+| Null Model | +1,878 | [+0,797; +2,984] | [+0,049; +3,418] | 6,790 | 4,837 | −0,031 |
+
+*Catatan:* LOPO-CV menahan satu provinsi penuh per putaran (standardisasi dan pelatihan ulang pada 37 provinsi lainnya) dengan hiperparameter tetap dari *tuning* awal (Roberts dkk., 2017). Daftar Top-10 anomali memakai residual 100% *out-of-sample* (OOF 411 latih + *hold-out* 103 uji), sedangkan Global Moran's *I* (`0,4568`) dan peta residual nasional memakai residual model final pada seluruh 514 wilayah.
+
 ## Tinjauan tampilan Dashboard dan R Markdown
 
 | Dashboard Interaktif D3 (7 Tampilan) | Laporan R Markdown Terender (HTML) |
@@ -134,11 +147,42 @@ Lihat [`Syntax dan Data/Panduan_Penggunaan_Syntax_R_dan_Rmd.pdf`](Syntax%20dan%2
 - **Ketergantungan spasial:** pembagian acak berstrata mengabaikan autokorelasi spasial (`Global Moran's I = 0,4568`, `pseudo p = 0,0010`), sehingga RMSE absolut berpotensi sedikit optimistis meski peringkat antarmodel tetap adil.
 - **Sumber survei bersama:** `p0_miskin` dan `pou` sama-sama bersumber dari modul konsumsi Susenas sehingga sebagian korelasinya (`r = 0,63`) dapat bersifat mekanis.
 
-## Sumber data
+## Sumber data dan daftar pustaka
 
-- Badan Pusat Statistik (BPS RI). (2026). *Persentase Penduduk Miskin (ID 621), Rata-Rata Lama Sekolah (ID 415), dan Umur Harapan Hidup (ID 2206) Menurut Kabupaten/Kota*. https://www.bps.go.id
-- Badan Pangan Nasional (Bapanas). (2026). *Food Security and Vulnerability Atlas (FSVA) Indonesia — Level 1 Kabupaten/Kota (ID 12 Stunting, ID 9 Tanpa Air Bersih, ID 7 PoU)*. https://fsva.badanpangan.go.id
-- World Bank. (2026). *Poverty and Inequality Platform (PIP) — 2021 PPP (`SI.POV.UMIC`, `SI.POV.LMIC`, `SI.POV.DDAY`, `SI.POV.NAHC`)*. https://data.worldbank.org/indicator/SI.POV.UMIC
+### Portal data resmi & provenansi
+
+Lihat [`Syntax dan Data/data/processed/data_manifest.md`](Syntax%20dan%20Data/data/processed/data_manifest.md) untuk ID tabel resmi, tahun referensi, tanggal ekstraksi (`2026-12-08`), dan alur reproduksi Python dari data mentah (`fetch_bps_2026.py` → `prepare_dataset.py`).
+
+- Badan Pangan Nasional. (2026). *Peta Ketahanan dan Kerentanan Pangan (FSVA) Kabupaten/Kota Tahun 2026* [Data & TopoJSON Level 1: ID 12 Stunting, ID 9 Air Bersih, ID 7 PoU]. https://fsva.badanpangan.go.id/peta
+- Badan Pusat Statistik. (2026a). *Persentase penduduk miskin (P0) menurut kabupaten/kota tahun 2026* [Tabel ID 621]. https://www.bps.go.id/id/statistics-table/2/NjIxIzI=/table.html
+- Badan Pusat Statistik. (2026b). *Rata-rata lama sekolah (RLS) menurut kabupaten/kota tahun 2026* [Tabel ID 415]. https://www.bps.go.id/id/statistics-table/2/NDE1IzI=/table.html
+- Badan Pusat Statistik. (2026c). *Umur harapan hidup (UHH) menurut kabupaten/kota tahun 2026* [Tabel ID 2206]. https://www.bps.go.id/id/statistics-table/2/MjIwNiMy/table.html
+- Badan Pusat Statistik, & World Bank. (2026). *Joint Statement by BPS and the World Bank on Indonesia Poverty Figures*. https://www.worldbank.org/en/news/statement/2026/09/09/joint-statement-bps-wb-on-indonesia-poverty-figures
+- World Bank. (2025). *Poverty and Inequality Platform (PIP): Global Poverty Lines (2021 PPP)* [`SI.POV.UMIC`, `SI.POV.LMIC`, `SI.POV.DDAY`, `SI.POV.NAHC`]. https://data.worldbank.org/indicator/SI.POV.UMIC
+
+### Referensi ilmiah & metodologi
+
+- Alfia, L., Nugroho, F., & Arif, Y. M. (2025). Comparative analysis of artificial neural networks, linear regression, random forest, and support vector machine for predicting poverty levels in Indonesia. *International Journal of Advances in Data and Information Systems (IJADIS)*, 6(3), 789–800. https://doi.org/10.59395/ijadis.v6i3.1467
+- Alkire, S., & Foster, J. (2011). Counting and multidimensional poverty measurement. *Journal of Public Economics*, 95(7–8), 476–487. https://doi.org/10.1016/j.jpubeco.2010.11.006
+- Alkire, S., & Santos, M. E. (2014). Measuring acute poverty in the developing world: Robustness and scope of the Multidimensional Poverty Index. *World Development*, 59, 251–274. https://doi.org/10.1016/j.worlddev.2014.01.026
+- Boehmke, B., & Greenwell, B. (2019). *Hands-On Machine Learning with R*. Chapman and Hall/CRC. https://bradleyboehmke.github.io/HOML/svm.html
+- Chi, G., Fang, H., Chatterjee, S., & Blumenstock, J. E. (2022). Microestimates of wealth for all low- and middle-income countries. *Proceedings of the National Academy of Sciences (PNAS)*, 119(3), e2113658119. https://doi.org/10.1073/pnas.2113658119
+- Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A., & Vapnik, V. (1996). Support vector regression machines. *Advances in Neural Information Processing Systems (NeurIPS)*, 9, 155–161. https://papers.nips.cc/paper/1996/hash/d38901788c533e8286cb6400b40b386d-Abstract.html
+- Fisher, A., Rudin, C., & Dominici, F. (2019). All models are wrong, but many are useful: Learning a variable's importance by studying an entire class of prediction models simultaneously. *Journal of Machine Learning Research*, 20(177), 1–81. https://jmlr.org/papers/v20/18-760.html
+- Goodfellow, I., Bengio, Y., & Courville, A. (2016). *Deep Learning*. MIT Press. https://www.deeplearningbook.org/
+- Hooker, G., Mentch, L., & Zhou, S. (2021). Unrestricted permutation forces extrapolation: Variable importance requires at least one more model, or there is no free variable importance. *Statistics and Computing*, 31(6), 82. https://doi.org/10.1007/s11222-021-10051-w
+- Jean, N., Burke, M., Xie, M., Davis, W. M., Lobell, D. B., & Ermon, S. (2016). Combining satellite imagery and machine learning to predict poverty. *Science*, 353(6301), 790–794. https://doi.org/10.1126/science.aaf7894
+- Kapoor, S., & Narayanan, A. (2023). Leakage and the reproducibility crisis in machine-learning-based science. *Patterns*, 4(9), 100804. https://doi.org/10.1016/j.patter.2023.100804
+- Karatzoglou, A., Smola, A., Hornik, K., & Zeileis, A. (2004). kernlab: An S4 package for kernel methods in R. *Journal of Statistical Software*, 11(9), 1–20. https://doi.org/10.18637/jss.v011.i09
+- Kementerian PPN/Bappenas. (2025). *Peraturan Presiden RI Nomor 12 Tahun 2025 tentang RPJMN Tahun 2025–2029*. https://peraturan.bpk.go.id/Details/314474/perpres-no-12-tahun-2025
+- Kingma, D. P., & Ba, J. (2014). Adam: A method for stochastic optimization. *arXiv:1412.6980*. https://arxiv.org/abs/1412.6980
+- Putri, M. S., Junaidi, S., & Mardiyah, A. (2026). Pemodelan dan prediksi tingkat kemiskinan Provinsi Sumatera Barat menggunakan Support Vector Machine. *CoSciTech*, 7(1), 130–140. https://doi.org/10.37859/coscitech.v7i1.11207
+- Roberts, D. R., Bahn, V., Ciuti, S., Boyce, M. S., Elith, J., Guillera-Arroita, G., Hauenstein, S., Lahoz-Monfort, J. J., Schröder, B., Thuiller, W., Warton, D. I., Wintle, B. A., Hartig, F., & Dormann, C. F. (2017). Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure. *Ecography*, 40(8), 913–929. https://doi.org/10.1111/ecog.02881
+- Smola, A. J., & Schölkopf, B. (2004). A tutorial on support vector regression. *Statistics and Computing*, 14(3), 199–222. https://doi.org/10.1023/B:STCO.0000035301.49549.88
+- United Nations. (2026). *The Sustainable Development Goals Report 2026*. https://unstats.un.org/sdgs/report/
+- Venables, W. N., & Ripley, B. D. (2002). *Modern Applied Statistics with S* (Edisi ke-4). Springer. https://doi.org/10.1007/978-0-387-21706-2
+- World Bank. (2023). *Indonesia Poverty Assessment: Pathways Towards Economic Security*. https://www.worldbank.org/en/country/indonesia/publication/indonesia-poverty-assessment
+- Yeh, C., Perez, A., Driscoll, A., Azzari, G., Tang, Z., Lobell, D., Ermon, S., & Burke, M. (2020). Using publicly available satellite imagery and deep learning to understand economic well-being in Africa. *Nature Communications*, 11, 2583. https://doi.org/10.1038/s41467-020-16185-w
 
 ## Penulis
 
