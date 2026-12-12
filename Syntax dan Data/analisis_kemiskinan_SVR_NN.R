@@ -437,8 +437,60 @@ eval_tbl <- do.call(rbind, lapply(seq_along(preds_test), function(i) {
 })) %>% arrange(test_rmse)
 
 stopifnot(eval_tbl$model[1] == "SVR RBF", eval_tbl$out_of_0_100[1] == 0L)
-show_section("6. Evaluasi Final 6 Konfigurasi Model (Data Uji n = 103)")
+
+# Interval kepercayaan 95% untuk selisih RMSE (model - SVR RBF): paired & cluster provinsi (B = 1000)
+set.seed(SEED_MAIN)
+prov_u <- unique(test_df$provinsi)
+prov_rows <- split(seq_len(nrow(test_df)), test_df$provinsi)
+boot_prov_idx <- lapply(seq_len(1000), function(b) unlist(prov_rows[sample(prov_u, length(prov_u), replace = TRUE)], use.names = FALSE))
+pr_svr_te <- preds_test[["SVR RBF"]]
+diff_rmse_tbl <- do.call(rbind, lapply(names(preds_test)[-1], function(nm) {
+  pr <- preds_test[[nm]]
+  d_obs <- sqrt(mean((y_te - pr)^2)) - sqrt(mean((y_te - pr_svr_te)^2))
+  d_pair <- apply(boot_idx, 2, function(j) sqrt(mean((y_te[j] - pr[j])^2)) - sqrt(mean((y_te[j] - pr_svr_te[j])^2)))
+  d_clus <- vapply(boot_prov_idx, function(j) sqrt(mean((y_te[j] - pr[j])^2)) - sqrt(mean((y_te[j] - pr_svr_te[j])^2)), numeric(1))
+  q_p <- as.numeric(quantile(d_pair, c(0.025, 0.975)))
+  q_c <- as.numeric(quantile(d_clus, c(0.025, 0.975)))
+  data.frame(pembanding = nm, delta_rmse = round(d_obs, 3),
+             paired_ci_lo = round(q_p[1], 3), paired_ci_hi = round(q_p[2], 3),
+             cluster_ci_lo = round(q_c[1], 3), cluster_ci_hi = round(q_c[2], 3),
+             stringsAsFactors = FALSE)
+}))
+
+# Validasi silang blok spasial: Leave-One-Province-Out CV (38 provinsi, Roberts et al., 2017)
+provs_all <- unique(df$provinsi)
+lopo_preds <- setNames(replicate(6, numeric(nrow(df)), simplify = FALSE), names(preds_test))
+for (pv in provs_all) {
+  tr_i <- which(df$provinsi != pv); va_i <- which(df$provinsi == pv)
+  sc_p <- scale_pair(df[tr_i, features], df[va_i, features])
+  y_p_tr <- df[[target]][tr_i]
+  set.seed(SEED_MAIN)
+  m_rbf <- suppressMessages(ksvm(x = sc_p$tr, y = y_p_tr, type = "eps-svr", kernel = "rbfdot",
+                                 kpar = list(sigma = best_svr_rbf$sigma), C = best_svr_rbf$C,
+                                 epsilon = best_svr_rbf$eps, scaled = FALSE))
+  set.seed(SEED_MAIN)
+  m_lin <- suppressMessages(ksvm(x = sc_p$tr, y = y_p_tr, type = "eps-svr", kernel = "vanilladot",
+                                 C = best_svr_lin$C, epsilon = best_svr_lin$eps, scaled = FALSE))
+  m_ols_p <- lm(p0_miskin ~ rls + uhh + stunting + tanpa_air_bersih + pou, data = df[tr_i, ])
+  lopo_preds[["SVR RBF"]][va_i]    <- as.numeric(predict(m_rbf, sc_p$te))
+  lopo_preds[["Deep NN"]][va_i]    <- fit_predict_dnn(sc_p$tr, y_p_tr, sc_p$te, dnn_archs[[best_dnn$arch]], best_dnn$lambda, best_dnn$epochs)
+  lopo_preds[["Shallow NN"]][va_i] <- fit_predict_nn(sc_p$tr, y_p_tr, sc_p$te, best_nn$size, best_nn$decay)
+  lopo_preds[["SVR Linear"]][va_i] <- as.numeric(predict(m_lin, sc_p$te))
+  lopo_preds[["OLS"]][va_i]        <- as.numeric(predict(m_ols_p, newdata = df[va_i, ]))
+  lopo_preds[["Null Model"]][va_i] <- rep(mean(y_p_tr), length(va_i))
+}
+lopo_tbl <- do.call(rbind, lapply(names(lopo_preds), function(nm) {
+  m <- calc_metrics(df[[target]], lopo_preds[[nm]])
+  data.frame(model = nm, lopo_rmse = round(m["RMSE"], 3), lopo_mae = round(m["MAE"], 3),
+             lopo_r2 = round(m["R2"], 3), stringsAsFactors = FALSE)
+})) %>% arrange(lopo_rmse)
+
+show_section("6. Evaluasi Final 6 Konfigurasi Model (Data Uji n = 103) & LOPO-CV 38 Provinsi")
 print(eval_tbl, row.names = FALSE)
+cat("\n95% Bootstrap CI Selisih RMSE (Model - SVR RBF; positif = SVR RBF lebih rendah):\n")
+print(diff_rmse_tbl, row.names = FALSE)
+cat("\nValidasi Silang Blok Spasial (Leave-One-Province-Out CV, 38 Provinsi, n = 514):\n")
+print(lopo_tbl, row.names = FALSE)
 
 p_eval <- eval_tbl %>%
   mutate(grup = ifelse(model == "SVR RBF", "Terendah", ifelse(model %in% c("OLS", "Null Model", "SVR Linear"), "Linear/Baseline", "Non-linear"))) %>%
@@ -498,12 +550,18 @@ p_imp <- imp_tbl %>%
   theme_minimal(base_size = 11)
 print(p_imp)
 
-# 7. Residual 514 wilayah, rekap 6 kawasan, Top-5 anomali, & Global Moran's I
+# 7. Residual 514 wilayah (penuh & 100% out-of-sample OOF+Uji), rekap 6 kawasan, & Top-5 anomali
 X_all_sc <- as.matrix(scale(df[, features], center = sc_all$mu, scale = sc_all$sd))
+pred_oos_vec <- numeric(nrow(df))
+pred_oos_vec[train_idx]  <- oof_best_svr
+pred_oos_vec[-train_idx] <- preds_test[["SVR RBF"]]
+
 df_out <- df %>% mutate(
-  partisi      = ifelse(seq_len(nrow(df)) %in% train_idx, "Latih", "Uji"),
+  partisi      = ifelse(seq_len(nrow(df)) %in% train_idx, "Latih (OOF)", "Uji"),
   pred_svr_rbf = round(as.numeric(predict(mod_svr_rbf, X_all_sc)), 3),
-  residual_svr = round(p0_miskin - pred_svr_rbf, 3)
+  residual_svr = round(p0_miskin - pred_svr_rbf, 3),
+  pred_oos     = round(pred_oos_vec, 3),
+  residual_oos = round(p0_miskin - pred_oos_vec, 3)
 )
 rekap_kawasan <- df_out %>% group_by(kawasan) %>% summarise(
   n = n(), mean_p0 = round(mean(p0_miskin), 2), median_p0 = round(median(p0_miskin), 2),
@@ -512,15 +570,15 @@ rekap_kawasan <- df_out %>% group_by(kawasan) %>% summarise(
   mean_stunt = round(mean(stunting), 2), .groups = "drop"
 ) %>% arrange(desc(mean_p0))
 
-top10_anomali <- bind_rows(
-  df_out %>% arrange(desc(residual_svr)) %>% slice(1:5) %>% mutate(kelompok = "Positif (lebih miskin)"),
-  df_out %>% arrange(residual_svr) %>% slice(1:5) %>% mutate(kelompok = "Negatif (lebih tahan)")
-) %>% select(kelompok, kab_kota, provinsi, partisi, p0_miskin, pred_svr_rbf, residual_svr)
+top10_anomali_oos <- bind_rows(
+  df_out %>% arrange(desc(residual_oos)) %>% slice(1:5) %>% mutate(kelompok = "Positif (lebih miskin)"),
+  df_out %>% arrange(residual_oos) %>% slice(1:5) %>% mutate(kelompok = "Negatif (lebih tahan)")
+) %>% select(kelompok, kab_kota, provinsi, partisi, p0_miskin, pred_oos, residual_oos)
 
-show_section("8. Rekap 6 Kawasan & Top-5 Anomali Positif / Negatif")
+show_section("8. Rekap 6 Kawasan & Top-5 Anomali Positif / Negatif (100% Out-of-Sample: OOF + Uji)")
 print(as.data.frame(rekap_kawasan), row.names = FALSE)
-cat("\nTop-10 Anomali Residual SVR RBF:\n")
-print(as.data.frame(top10_anomali), row.names = FALSE)
+cat("\nTop-10 Anomali Residual SVR RBF (100% Out-of-Sample: Latih OOF + Uji):\n")
+print(as.data.frame(top10_anomali_oos), row.names = FALSE)
 
 # Uji Global Moran's I (k = 5 tetangga terdekat centroid agar wilayah kepulauan tetap memiliki tetangga)
 topo_path <- resolve_file("data/raw/fsva_map_2026_level1.json", required = FALSE)

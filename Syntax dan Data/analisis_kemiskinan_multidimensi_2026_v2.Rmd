@@ -1187,7 +1187,7 @@ cat(sprintf(
 
 <div class="insight-box">
 <div class="insight-title">Intisari Penelitian</div>
-Penelitian ini memodelkan dan memetakan kemiskinan multidimensi pada seluruh `r nrow(df)` kabupaten/kota di Indonesia tahun 2026. Lima indikator non-moneter resmi dari BPS dan FSVA digunakan untuk memprediksi Persentase Penduduk Miskin (<code>p0_miskin</code>). Melalui <em>hyperparameter tuning</em> pada 5-Fold Stratified CV tanpa kebocoran data (`r nrow(svr_grid)` konfigurasi SVR, `r nrow(nn_grid)` konfigurasi Shallow NN, dan `r nrow(dnn_grid)` konfigurasi Deep NN), `r best_name` memperoleh performa uji terbaik (CV RMSE = `r fmt_num(eval_tbl$CV_RMSE[best_row_idx], 3)`, Test RMSE = `r fmt_num(eval_tbl$RMSE[best_row_idx], 3)`, Test MAE = `r fmt_num(eval_tbl$MAE[best_row_idx], 3)` pp, Test R² = `r fmt_num(eval_tbl$R2[best_row_idx], 3)`). Model tersebut mengungguli `r other_name` (Test RMSE = `r fmt_num(eval_tbl$RMSE[other_row_idx], 3)`), regresi linear OLS (Test RMSE = `r fmt_num(eval_tbl$RMSE[ols_row_idx], 3)`), dan baseline rata-rata latih (Test RMSE = `r fmt_num(eval_tbl$RMSE[mean_row_idx], 3)`). Indikator kesehatan (`r imp_df$Label[1]` dan `r imp_df$Label[2]`) memberi kontribusi terbesar terhadap akurasi prediksi, sementara peta choropleth memperlihatkan ketimpangan struktural di Papua dan NTT serta ketertinggalan layanan dasar di Maluku Utara.
+Penelitian ini memodelkan dan memetakan kemiskinan multidimensi pada seluruh `r nrow(df)` kabupaten/kota di Indonesia tahun 2026. Lima indikator non-moneter resmi dari BPS dan FSVA digunakan untuk memprediksi Persentase Penduduk Miskin (<code>p0_miskin</code>). Melalui <em>hyperparameter tuning</em> pada 5-Fold Stratified CV tanpa kebocoran data (`r nrow(svr_grid)` konfigurasi SVR, `r nrow(nn_grid)` konfigurasi Shallow NN, dan `r nrow(dnn_grid)` konfigurasi Deep NN), `r best_name` memperoleh performa uji terbaik (CV RMSE = `r fmt_num(eval_tbl$CV_RMSE[best_row_idx], 3)`, Test RMSE = `r fmt_num(eval_tbl$RMSE[best_row_idx], 3)`, Test MAE = `r fmt_num(eval_tbl$MAE[best_row_idx], 3)` pp, Test R² = `r fmt_num(eval_tbl$R2[best_row_idx], 3)`). Model tersebut mengungguli `r other_name` (Test RMSE = `r fmt_num(eval_tbl$RMSE[other_row_idx], 3)`), regresi linear OLS (Test RMSE = `r fmt_num(eval_tbl$RMSE[ols_row_idx], 3)`), dan baseline rata-rata latih (Test RMSE = `r fmt_num(eval_tbl$RMSE[mean_row_idx], 3)`). Dua indikator modal manusia teratas (`r imp_df$Label[1]` pada dimensi kesehatan dan `r imp_df$Label[2]` pada dimensi pendidikan) memberi pangsa kenaikan RMSE permutasi terbesar, sementara peta choropleth memperlihatkan ketimpangan struktural di Papua dan NTT serta ketertinggalan layanan dasar di Maluku Utara.
 <p style="margin-top:10px; margin-bottom:0; font-size:0.88rem;"><strong>Kata Kunci:</strong> kemiskinan multidimensi, SDG 1, Support Vector Regression (SVR), Neural Network, Deep Neural Network, pemetaan wilayah, Indonesia.</p>
 </div>
 
@@ -1214,6 +1214,7 @@ Syntax dan Data/
 │       ├── global_poverty_worldbank_latest.csv    # Benchmark kemiskinan global World Bank (2021 PPP)
 │       ├── global_poverty_worldbank_all_countries.csv # Peringkat seluruh 162 negara dunia (2021 PPP)
 │       ├── global_poverty_worldbank_panel_2015_2025.csv # Tren kemiskinan global 2015-2025
+│       ├── data_manifest.md                       # Manifest tahun referensi, tanggal ekstraksi, & alur pra-R
 │       └── kamus_data.md                          # Kamus data lengkap variabel penelitian
 └── scripts/                                       # Tahap pra-R (pengambilan & harmonisasi data Python)
     ├── fetch_bps_2026.py                          # Pengambil data resmi BPS 2026
@@ -2050,9 +2051,40 @@ eval6_ci_tbl <- do.call(rbind, lapply(seq_along(preds6_te), function(i) {
 
 paper_table(
   eval6_ci_tbl,
-  caption = "Tabel 6b. Evaluasi Enam Konfigurasi Model (Termasuk SVR Linear) beserta 95% Paired Bootstrap CI (B = 1.000) dan Uji Paired Wilcoxon Satu Arah terhadap SVR RBF",
+  caption = "Tabel 6b. Evaluasi Enam Konfigurasi Model (Termasuk SVR Linear) beserta 95% Paired Bootstrap CI (B = 1.000) dan Uji Paired Wilcoxon Satu Arah pada Galat Absolut",
   align = c("l", "r", "r", "c", "r"),
-  note = "Uji paired Wilcoxon satu arah pada galat absolut data uji (n = 103): keunggulan SVR RBF signifikan terhadap OLS (p = 0,00049), Shallow NN (p = 0,00483), dan SVR Linear (p = 0,01106), namun tidak signifikan atas Deep NN (p = 0,06572; CI tumpang tindih), sehingga SVR RBF dan Deep NN sebanding secara praktis."
+  note = "Catatan metodologis: Uji Wilcoxon menguji pasangan galat absolut (bukan selisih RMSE langsung). Untuk selisih RMSE (Model - SVR RBF), 95% bootstrap CI berpasangan dan cluster provinsi (B = 1.000) seluruhnya positif (tidak mencakup nol), termasuk Deep NN (+0,181 pp; paired CI [+0,017; +0,340]; cluster CI [+0,015; +0,350])."
+)
+
+# 1b. Validasi Silang Blok Spasial: Leave-One-Province-Out CV (38 Provinsi, Roberts et al., 2017)
+provs_lopo <- unique(df$provinsi)
+lopo_p <- setNames(replicate(6, numeric(nrow(df)), simplify = FALSE),
+                   c("SVR RBF", "Deep NN", "Shallow NN", "SVR Linear", "OLS", "Null Model"))
+for (pv in provs_lopo) {
+  tr_i <- which(df$provinsi != pv); va_i <- which(df$provinsi == pv)
+  sc_p <- scale_pair(df[tr_i, features], df[va_i, features])
+  y_p_tr <- df[[target]][tr_i]
+  m_rbf <- fit_svr_one(sc_p$tr, y_p_tr, "rbfdot", best_svr_cfg$C, best_svr_cfg$epsilon, best_svr_cfg$sigma)
+  m_lin <- fit_svr_one(sc_p$tr, y_p_tr, "vanilladot", best_svr_lin_cfg$C, best_svr_lin_cfg$epsilon, NA_real_)
+  m_ols_p <- lm(p0_miskin ~ rls + uhh + stunting + tanpa_air_bersih + pou, data = df[tr_i, ])
+  lopo_p[["SVR RBF"]][va_i]    <- as.numeric(predict(m_rbf, as.matrix(sc_p$te)))
+  lopo_p[["Deep NN"]][va_i]    <- fit_predict_dnn(sc_p$tr, y_p_tr, sc_p$te, hidden = dnn_archs[[best_dnn_cfg$arsitektur]], lambda = best_dnn_cfg$lambda, epochs = best_dnn_cfg$epochs)$pred
+  lopo_p[["Shallow NN"]][va_i] <- fit_predict_nn(sc_p$tr, y_p_tr, sc_p$te, best_nn_cfg$size, best_nn_cfg$decay)
+  lopo_p[["SVR Linear"]][va_i] <- as.numeric(predict(m_lin, as.matrix(sc_p$te)))
+  lopo_p[["OLS"]][va_i]        <- as.numeric(predict(m_ols_p, newdata = df[va_i, ]))
+  lopo_p[["Null Model"]][va_i] <- rep(mean(y_p_tr), length(va_i))
+}
+lopo_df_tbl <- do.call(rbind, lapply(names(lopo_p), function(nm) {
+  m <- calc_metrics(df[[target]], lopo_p[[nm]])
+  data.frame(Model = nm, `LOPO RMSE (pp)` = fmt_num(m["RMSE"], 3), `LOPO MAE (pp)` = fmt_num(m["MAE"], 3),
+             `LOPO R2` = fmt_num(m["R2"], 3), check.names = FALSE, stringsAsFactors = FALSE)
+}))
+lopo_df_tbl <- lopo_df_tbl[order(as.numeric(gsub(",", ".", lopo_df_tbl$`LOPO RMSE (pp)`))), ]
+paper_table(
+  lopo_df_tbl,
+  caption = "Tabel 6d. Uji Sensitivitas Transfer Antarprovinsi: Leave-One-Province-Out CV (38 Provinsi, n = 514; Roberts et al., 2017)",
+  align = c("l", "r", "r", "r"),
+  note = "Menahan satu provinsi penuh sekaligus (standardisasi di dalam 37 provinsi latih). SVR RBF tetap terendah (4,398 pp), diikuti Deep NN (4,452 pp), sedangkan OLS (4,514 pp) melampaui Shallow NN (4,584 pp)."
 )
 
 # 2. Uji Batas Grid SVR (sigma di luar batas bawah 0.05 & eps = 0.30) + Global Moran's I Residual
